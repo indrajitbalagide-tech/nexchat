@@ -6,18 +6,23 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.database.Cursor;
 import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.MediaStore;
 import android.provider.OpenableColumns;
+import android.text.Editable;
+import android.text.TextWatcher;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
-import android.widget.ArrayAdapter;
+import android.widget.BaseAdapter;
 import android.widget.Button;
 import android.widget.EditText;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ListView;
 import android.widget.TextView;
@@ -34,38 +39,56 @@ import java.net.URL;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
+import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * AgentChat — WhatsApp-style chat between an owner and their AI agent.
+ * AgentChat — chat between an owner and their AI agent.
  * Only three things: messaging, file upload, share. Nothing else.
+ * One-time pairing code, no login anywhere.
  */
 public class MainActivity extends Activity {
 
     private static final int PICK_FILE = 42;
+    private static final String DEFAULT_SERVER = "https://agentchat-relay.vercel.app";
+
+    // WhatsApp-style dark palette (own implementation)
+    private static final int BG = Color.parseColor("#0B141A");
+    private static final int HEADER = Color.parseColor("#1F2C34");
+    private static final int BUBBLE_IN = Color.parseColor("#1F2C34");
+    private static final int BUBBLE_OUT = Color.parseColor("#005C4B");
+    private static final int GREEN = Color.parseColor("#00A884");
+    private static final int TEXT = Color.parseColor("#E9EDEF");
+    private static final int MUTED = Color.parseColor("#8696A0");
+    private static final int TICK = Color.parseColor("#53BDEB");
+    private static final int NOTICE_BG = Color.parseColor("#182229");
+    private static final int NOTICE_TEXT = Color.parseColor("#FFD279");
 
     private final ExecutorService io = Executors.newSingleThreadExecutor();
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final List<JSONObject> messages = new ArrayList<>();
-    private ArrayAdapter<String> adapter;
-    private final List<String> rows = new ArrayList<>();
 
+    private LinearLayout connectView, chatView;
     private EditText roomInput, nameInput, msgInput;
-    private static final String DEFAULT_SERVER = "https://agentchat-relay.vercel.app";
-    private TextView statusView;
+    private TextView agentNameView, agentStatusView, avatarView, sendBtn;
     private ListView listView;
+    private BaseAdapter adapter;
     private SharedPreferences prefs;
     private long sinceId = 0;
     private boolean connected = false;
     private boolean polling = false;
+    private String agentName = "Agent";
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         prefs = getSharedPreferences("agentchat", MODE_PRIVATE);
+        getWindow().setStatusBarColor(HEADER);
         setContentView(buildUi());
         roomInput.setText(prefs.getString("room", ""));
         nameInput.setText(prefs.getString("name", "Owner"));
@@ -76,103 +99,280 @@ public class MainActivity extends Activity {
         return (int) (v * getResources().getDisplayMetrics().density);
     }
 
+    private GradientDrawable rounded(int color, float radiusDp) {
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(color);
+        g.setCornerRadius(dp((int) radiusDp));
+        return g;
+    }
+
+    private GradientDrawable circle(int color) {
+        GradientDrawable g = new GradientDrawable();
+        g.setShape(GradientDrawable.OVAL);
+        g.setColor(color);
+        return g;
+    }
+
+    private TextView text(String s, int size, int color) {
+        TextView t = new TextView(this);
+        t.setText(s);
+        t.setTextSize(size);
+        t.setTextColor(color);
+        return t;
+    }
+
     private View buildUi() {
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(Color.parseColor("#0B141A"));
-
-        TextView title = new TextView(this);
-        title.setText("AgentChat");
-        title.setTextColor(Color.WHITE);
-        title.setTextSize(22);
-        title.setPadding(dp(16), dp(14), dp(16), dp(2));
-        root.addView(title);
-
-        statusView = new TextView(this);
-        statusView.setText("Pairing code daalo, Connect dabao. Bas.");
-        statusView.setTextColor(Color.parseColor("#8696A0"));
-        statusView.setPadding(dp(16), 0, dp(16), dp(8));
-        root.addView(statusView);
-
-        roomInput = field("Pairing code (agent ne diya hua code)");
-        nameInput = field("Your name");
-        root.addView(roomInput);
-        root.addView(nameInput);
-
-        LinearLayout btnRow = new LinearLayout(this);
-        btnRow.setOrientation(LinearLayout.HORIZONTAL);
-        btnRow.setPadding(dp(12), dp(4), dp(12), dp(8));
-        Button genBtn = button("Generate code");
-        genBtn.setOnClickListener(v -> roomInput.setText(randomCode()));
-        Button connectBtn = button("Connect");
-        connectBtn.setOnClickListener(v -> connect());
-        btnRow.addView(genBtn, new LinearLayout.LayoutParams(0, -2, 1));
-        btnRow.addView(connectBtn, new LinearLayout.LayoutParams(0, -2, 1));
-        root.addView(btnRow);
-
-        listView = new ListView(this);
-        listView.setDividerHeight(dp(4));
-        listView.setPadding(dp(8), dp(4), dp(8), dp(4));
-        adapter = new ArrayAdapter<String>(this, android.R.layout.simple_list_item_1, rows) {
-            @Override
-            public View getView(int pos, View convert, ViewGroup parent) {
-                TextView tv = (TextView) super.getView(pos, convert, parent);
-                JSONObject m = messages.get(pos);
-                boolean mine = m.optString("sender").equals(myName());
-                tv.setTextColor(Color.WHITE);
-                tv.setTextSize(16);
-                tv.setPadding(dp(12), dp(8), dp(12), dp(8));
-                tv.setGravity(mine ? Gravity.END : Gravity.START);
-                tv.setBackgroundColor(Color.parseColor(mine ? "#005C4B" : "#1F2C34"));
-                return tv;
-            }
-        };
-        listView.setAdapter(adapter);
-        listView.setOnItemClickListener((p, v, pos, id) -> {
-            JSONObject m = messages.get(pos);
-            if ("file".equals(m.optString("kind"))) downloadAndShare(m);
-        });
-        root.addView(listView, new LinearLayout.LayoutParams(-1, 0, 1));
-
-        LinearLayout inputRow = new LinearLayout(this);
-        inputRow.setOrientation(LinearLayout.HORIZONTAL);
-        inputRow.setPadding(dp(8), dp(6), dp(8), dp(10));
-        Button attachBtn = button("📎");
-        attachBtn.setOnClickListener(v -> pickFile());
-        msgInput = field("Message likho...");
-        Button sendBtn = button("Send");
-        sendBtn.setOnClickListener(v -> sendText());
-        inputRow.addView(attachBtn);
-        inputRow.addView(msgInput, new LinearLayout.LayoutParams(0, -2, 1));
-        inputRow.addView(sendBtn);
-        root.addView(inputRow);
+        FrameLayout root = new FrameLayout(this);
+        root.setBackgroundColor(BG);
+        connectView = buildConnectView();
+        chatView = buildChatView();
+        chatView.setVisibility(View.GONE);
+        root.addView(connectView);
+        root.addView(chatView);
         return root;
     }
 
-    private EditText field(String hint) {
+    // ---------- connect screen ----------
+
+    private LinearLayout buildConnectView() {
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setGravity(Gravity.CENTER_HORIZONTAL);
+        root.setPadding(dp(28), dp(56), dp(28), dp(28));
+        root.setBackgroundColor(BG);
+
+        TextView logo = text("💬", 44, Color.WHITE);
+        logo.setGravity(Gravity.CENTER);
+        logo.setBackground(circle(GREEN));
+        LinearLayout.LayoutParams logoLp = new LinearLayout.LayoutParams(dp(96), dp(96));
+        logoLp.bottomMargin = dp(20);
+        root.addView(logo, logoLp);
+
+        TextView title = text("AgentChat", 30, TEXT);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        root.addView(title);
+
+        TextView sub = text("Apne AI agent se chat karo.\nPairing code daalo, bas — login kuch nahi.",
+                15, MUTED);
+        sub.setGravity(Gravity.CENTER);
+        sub.setPadding(0, dp(8), 0, dp(32));
+        root.addView(sub);
+
+        roomInput = connectField("Pairing code (agent ne diya hua)");
+        nameInput = connectField("Tumhara naam");
+        root.addView(roomInput);
+        root.addView(nameInput);
+
+        Button connectBtn = new Button(this);
+        connectBtn.setText("Connect");
+        connectBtn.setTextColor(Color.WHITE);
+        connectBtn.setTextSize(17);
+        connectBtn.setTypeface(Typeface.DEFAULT_BOLD);
+        connectBtn.setBackground(rounded(GREEN, 24));
+        connectBtn.setOnClickListener(v -> connect());
+        LinearLayout.LayoutParams btnLp = new LinearLayout.LayoutParams(-1, dp(52));
+        btnLp.topMargin = dp(20);
+        root.addView(connectBtn, btnLp);
+
+        TextView gen = text("Naya code banao", 15, GREEN);
+        gen.setGravity(Gravity.CENTER);
+        gen.setPadding(0, dp(18), 0, 0);
+        gen.setOnClickListener(v -> roomInput.setText(randomCode()));
+        root.addView(gen);
+        return root;
+    }
+
+    private EditText connectField(String hint) {
         EditText e = new EditText(this);
         e.setHint(hint);
-        e.setHintTextColor(Color.parseColor("#8696A0"));
-        e.setTextColor(Color.WHITE);
+        e.setHintTextColor(MUTED);
+        e.setTextColor(TEXT);
+        e.setTextSize(16);
         e.setSingleLine(true);
+        e.setBackground(rounded(HEADER, 12));
+        e.setPadding(dp(16), dp(14), dp(16), dp(14));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-        lp.setMargins(dp(12), dp(2), dp(12), dp(2));
+        lp.bottomMargin = dp(12);
         e.setLayoutParams(lp);
         return e;
     }
 
-    private Button button(String text) {
-        Button b = new Button(this);
-        b.setText(text);
-        b.setTextColor(Color.WHITE);
-        b.setBackgroundColor(Color.parseColor("#00A884"));
-        return b;
+    // ---------- chat screen ----------
+
+    private LinearLayout buildChatView() {
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(BG);
+
+        // header
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.setBackgroundColor(HEADER);
+        header.setPadding(dp(8), dp(8), dp(12), dp(8));
+
+        TextView back = text("←", 22, TEXT);
+        back.setPadding(dp(4), 0, dp(6), 0);
+        back.setOnClickListener(v -> {
+            connected = false;
+            chatView.setVisibility(View.GONE);
+            connectView.setVisibility(View.VISIBLE);
+        });
+        header.addView(back);
+
+        avatarView = text("A", 20, Color.WHITE);
+        avatarView.setGravity(Gravity.CENTER);
+        avatarView.setTypeface(Typeface.DEFAULT_BOLD);
+        avatarView.setBackground(circle(Color.parseColor("#128C7E")));
+        header.addView(avatarView, new LinearLayout.LayoutParams(dp(42), dp(42)));
+
+        LinearLayout nameCol = new LinearLayout(this);
+        nameCol.setOrientation(LinearLayout.VERTICAL);
+        nameCol.setPadding(dp(10), 0, 0, 0);
+        agentNameView = text(agentName, 17, TEXT);
+        agentNameView.setTypeface(Typeface.DEFAULT_BOLD);
+        agentStatusView = text("connecting…", 13, MUTED);
+        nameCol.addView(agentNameView);
+        nameCol.addView(agentStatusView);
+        header.addView(nameCol, new LinearLayout.LayoutParams(0, -2, 1));
+
+        header.addView(headerIcon("📹"));
+        header.addView(headerIcon("📞"));
+        header.addView(headerIcon("⋮"));
+        root.addView(header);
+
+        // message list
+        listView = new ListView(this);
+        listView.setDividerHeight(0);
+        listView.setPadding(dp(6), dp(6), dp(6), dp(6));
+        listView.setClipToPadding(false);
+        adapter = new BaseAdapter() {
+            @Override public int getCount() { return messages.size(); }
+            @Override public Object getItem(int i) { return messages.get(i); }
+            @Override public long getItemId(int i) { return i; }
+            @Override public View getView(int pos, View convert, ViewGroup parent) {
+                return bubble(messages.get(pos));
+            }
+        };
+        listView.setAdapter(adapter);
+        root.addView(listView, new LinearLayout.LayoutParams(-1, 0, 1));
+
+        // input bar
+        LinearLayout inputRow = new LinearLayout(this);
+        inputRow.setOrientation(LinearLayout.HORIZONTAL);
+        inputRow.setGravity(Gravity.CENTER_VERTICAL);
+        inputRow.setPadding(dp(6), dp(4), dp(6), dp(8));
+
+        LinearLayout pill = new LinearLayout(this);
+        pill.setOrientation(LinearLayout.HORIZONTAL);
+        pill.setGravity(Gravity.CENTER_VERTICAL);
+        pill.setBackground(rounded(HEADER, 26));
+        pill.setPadding(dp(10), dp(2), dp(10), dp(2));
+
+        pill.addView(text("😊", 22, MUTED));
+        msgInput = new EditText(this);
+        msgInput.setHint("Message");
+        msgInput.setHintTextColor(MUTED);
+        msgInput.setTextColor(TEXT);
+        msgInput.setTextSize(16);
+        msgInput.setBackgroundColor(Color.TRANSPARENT);
+        msgInput.setPadding(dp(8), dp(10), dp(4), dp(10));
+        pill.addView(msgInput, new LinearLayout.LayoutParams(0, -2, 1));
+
+        TextView attach = text("📎", 20, MUTED);
+        attach.setPadding(dp(6), dp(6), dp(4), dp(6));
+        attach.setOnClickListener(v -> pickFile());
+        pill.addView(attach);
+        TextView camera = text("📷", 20, MUTED);
+        camera.setPadding(dp(4), dp(6), dp(6), dp(6));
+        camera.setOnClickListener(v -> pickFile());
+        pill.addView(camera);
+
+        inputRow.addView(pill, new LinearLayout.LayoutParams(0, -2, 1));
+
+        sendBtn = text("🎤", 20, Color.WHITE);
+        sendBtn.setGravity(Gravity.CENTER);
+        sendBtn.setBackground(circle(GREEN));
+        LinearLayout.LayoutParams sendLp = new LinearLayout.LayoutParams(dp(50), dp(50));
+        sendLp.leftMargin = dp(6);
+        sendBtn.setOnClickListener(v -> sendText());
+        inputRow.addView(sendBtn, sendLp);
+
+        msgInput.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
+            @Override public void onTextChanged(CharSequence s, int a, int b, int c) {
+                sendBtn.setText(s.toString().trim().isEmpty() ? "🎤" : "➤");
+            }
+            @Override public void afterTextChanged(Editable s) {}
+        });
+
+        root.addView(inputRow);
+        return root;
     }
+
+    private TextView headerIcon(String icon) {
+        TextView t = text(icon, 19, TEXT);
+        t.setPadding(dp(10), dp(6), dp(2), dp(6));
+        return t;
+    }
+
+    private View bubble(JSONObject m) {
+        String sender = m.optString("sender");
+        boolean mine = sender.equals(myName());
+        boolean isFile = "file".equals(m.optString("kind"));
+
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(mine ? Gravity.END : Gravity.START);
+        row.setPadding(dp(4), dp(2), dp(4), dp(2));
+
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackground(rounded(mine ? BUBBLE_OUT : BUBBLE_IN, 10));
+        card.setPadding(dp(10), dp(6), dp(10), dp(6));
+
+        if (!mine) {
+            TextView name = text(sender, 13, Color.parseColor("#F15C6D"));
+            name.setTypeface(Typeface.DEFAULT_BOLD);
+            card.addView(name);
+        }
+
+        if (isFile) {
+            LinearLayout fileRow = new LinearLayout(this);
+            fileRow.setOrientation(LinearLayout.HORIZONTAL);
+            fileRow.setGravity(Gravity.CENTER_VERTICAL);
+            fileRow.setBackground(rounded(Color.parseColor("#111B21"), 8));
+            fileRow.setPadding(dp(10), dp(10), dp(10), dp(10));
+            fileRow.addView(text("📄", 26, TEXT));
+            LinearLayout fileCol = new LinearLayout(this);
+            fileCol.setOrientation(LinearLayout.VERTICAL);
+            fileCol.setPadding(dp(10), 0, 0, 0);
+            fileCol.addView(text(m.optString("file_name"), 15, TEXT));
+            fileCol.addView(text("Tap = download + share", 12, MUTED));
+            fileRow.addView(fileCol);
+            card.addView(fileRow);
+            card.setOnClickListener(v -> downloadAndShare(m));
+        } else {
+            TextView body = text(m.optString("text"), 16, TEXT);
+            card.addView(body);
+        }
+
+        String time = new SimpleDateFormat("h:mm a", Locale.US)
+                .format(new Date((long) (m.optDouble("ts") * 1000)));
+        TextView meta = text(mine ? time + "  ✓✓" : time, 11, mine ? TICK : MUTED);
+        meta.setGravity(Gravity.END);
+        card.addView(meta);
+
+        row.addView(card);
+        return row;
+    }
+
+    // ---------- logic ----------
 
     private String randomCode() {
         String chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
         SecureRandom r = new SecureRandom();
-        StringBuilder sb = new StringBuilder("room-");
+        StringBuilder sb = new StringBuilder("pair-");
         for (int i = 0; i < 10; i++) sb.append(chars.charAt(r.nextInt(chars.length())));
         return sb.toString();
     }
@@ -195,14 +395,14 @@ public class MainActivity extends Activity {
             toast("Pairing code daalo (agent ne diya hoga)");
             return;
         }
-        prefs.edit().putString("room", room())
-                .putString("name", myName()).apply();
+        prefs.edit().putString("room", room()).putString("name", myName()).apply();
         connected = true;
         sinceId = 0;
         messages.clear();
-        rows.clear();
         adapter.notifyDataSetChanged();
-        status("Connected! Code: " + room() + " — agent ko yahi code do");
+        connectView.setVisibility(View.GONE);
+        chatView.setVisibility(View.VISIBLE);
+        agentStatusView.setText("connecting…");
         startPolling();
     }
 
@@ -226,18 +426,23 @@ public class MainActivity extends Activity {
                         ui.post(() -> {
                             for (JSONObject m : fresh) {
                                 messages.add(m);
-                                rows.add(rowText(m));
+                                String s = m.optString("sender");
+                                if (!s.equals(myName()) && !s.isEmpty()) {
+                                    agentName = s;
+                                    agentNameView.setText(s);
+                                    avatarView.setText(s.substring(0, 1).toUpperCase());
+                                }
                             }
                             adapter.notifyDataSetChanged();
-                            listView.setSelection(rows.size() - 1);
+                            listView.setSelection(messages.size() - 1);
                         });
                     }
-                    ui.post(() -> status("Connected! Code: " + room()));
+                    ui.post(() -> agentStatusView.setText("online"));
                 } catch (Exception e) {
-                    ui.post(() -> status("Server jag raha hai... 30 second ruko"));
+                    ui.post(() -> agentStatusView.setText("server jag raha hai…"));
                 }
                 try {
-                    Thread.sleep(2000);
+                    Thread.sleep(4000);
                 } catch (InterruptedException ignored) {
                 }
             }
@@ -245,22 +450,9 @@ public class MainActivity extends Activity {
         });
     }
 
-    private String rowText(JSONObject m) {
-        String sender = m.optString("sender");
-        if ("file".equals(m.optString("kind"))) {
-            long kb = Math.max(1, m.optLong("file_size") / 1024);
-            return sender + ": 📎 " + m.optString("file_name") + " (" + kb + " KB)"
-                    + "\nTap = download + share";
-        }
-        return sender + ": " + m.optString("text");
-    }
-
     private void sendText() {
         String text = msgInput.getText().toString().trim();
-        if (text.isEmpty() || !connected) {
-            if (!connected) toast("Pehle Connect karo");
-            return;
-        }
+        if (text.isEmpty()) return;
         msgInput.setText("");
         io.execute(() -> {
             try {
@@ -274,10 +466,6 @@ public class MainActivity extends Activity {
     }
 
     private void pickFile() {
-        if (!connected) {
-            toast("Pehle Connect karo");
-            return;
-        }
         Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
         i.setType("*/*");
         i.addCategory(Intent.CATEGORY_OPENABLE);
@@ -375,8 +563,7 @@ public class MainActivity extends Activity {
     }
 
     private void httpPostJson(String url, String json) throws Exception {
-        httpPostBytes(url, json.getBytes(StandardCharsets.UTF_8),
-                "application/json");
+        httpPostBytes(url, json.getBytes(StandardCharsets.UTF_8), "application/json");
     }
 
     private void httpPostBytes(String url, byte[] bytes) throws Exception {
@@ -396,10 +583,6 @@ public class MainActivity extends Activity {
         int code = c.getResponseCode();
         c.disconnect();
         if (code < 200 || code >= 300) throw new Exception("HTTP " + code);
-    }
-
-    private void status(String s) {
-        statusView.setText(s);
     }
 
     private void toast(String s) {
