@@ -183,15 +183,28 @@ public class MainActivity extends Activity {
         Canvas c = new Canvas(bmp);
         c.drawColor(BG);
         Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        paint.setColor(Color.parseColor("#122028"));
+        paint.setColor(Color.parseColor("#16262F"));
         paint.setStyle(Paint.Style.STROKE);
         paint.setStrokeWidth(dp(1));
         c.drawCircle(dp(20), dp(24), dp(9), paint);
         c.drawCircle(dp(88), dp(70), dp(13), paint);
         c.drawCircle(dp(52), dp(104), dp(6), paint);
+        c.drawCircle(dp(104), dp(18), dp(5), paint);
+        c.drawCircle(dp(34), dp(58), dp(4), paint);
         c.drawLine(dp(70), dp(14), dp(82), dp(26), paint);
         c.drawLine(dp(82), dp(14), dp(70), dp(26), paint);
         c.drawRect(dp(14), dp(78), dp(30), dp(94), paint);
+        c.drawLine(dp(96), dp(96), dp(110), dp(110), paint);
+        c.drawLine(dp(110), dp(96), dp(96), dp(110), paint);
+        android.graphics.Path heart = new android.graphics.Path();
+        heart.moveTo(dp(58), dp(40));
+        heart.cubicTo(dp(48), dp(28), dp(62), dp(20), dp(58), dp(32));
+        heart.cubicTo(dp(54), dp(20), dp(68), dp(28), dp(58), dp(40));
+        c.drawPath(heart, paint);
+        paint.setStyle(Paint.Style.FILL);
+        c.drawCircle(dp(8), dp(110), dp(2), paint);
+        c.drawCircle(dp(112), dp(46), dp(2), paint);
+        c.drawCircle(dp(66), dp(84), dp(2), paint);
         BitmapDrawable d = new BitmapDrawable(getResources(), bmp);
         d.setTileModeXY(android.graphics.Shader.TileMode.REPEAT,
                 android.graphics.Shader.TileMode.REPEAT);
@@ -393,6 +406,17 @@ public class MainActivity extends Activity {
                 return bubble(messages.get(pos));
             }
         };
+        TextView dateChip = text(new java.text.SimpleDateFormat("d MMMM yyyy",
+                java.util.Locale.getDefault()).format(new java.util.Date()),
+                12, MUTED);
+        dateChip.setGravity(Gravity.CENTER);
+        dateChip.setBackground(rounded(HEADER, 8));
+        dateChip.setPadding(dp(12), dp(5), dp(12), dp(5));
+        LinearLayout dateWrap = new LinearLayout(this);
+        dateWrap.setGravity(Gravity.CENTER);
+        dateWrap.setPadding(dp(24), dp(8), dp(24), 0);
+        dateWrap.addView(dateChip);
+        listView.addHeaderView(dateWrap);
         TextView notice = text("🔒 This chat is paired by code. "
                 + "Only people and agents with the code can join.",
                 12, NOTICE_TEXT);
@@ -574,7 +598,7 @@ public class MainActivity extends Activity {
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
         header.setPadding(dp(16), dp(14), dp(16), dp(6));
-        TextView title = text("NexChat", 24, GREEN);
+        TextView title = text("NexChat", 26, GREEN);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         header.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
         root.addView(header);
@@ -607,7 +631,7 @@ public class MainActivity extends Activity {
         TextView fab = text("💬", 24, Color.WHITE);
         fab.setGravity(Gravity.CENTER);
         GradientDrawable fabBg = gradient(Color.parseColor("#25D366"),
-                Color.parseColor("#00A884"), 28);
+                Color.parseColor("#00A884"), 16);
         fab.setBackground(fabBg);
         fab.setElevation(dp(6));
         LinearLayout.LayoutParams fabLp = new LinearLayout.LayoutParams(dp(56), dp(56));
@@ -684,6 +708,12 @@ public class MainActivity extends Activity {
                 connect();
             });
             chatListBox.addView(row);
+            View divider = new View(this);
+            divider.setBackgroundColor(Color.parseColor("#1F2C34"));
+            LinearLayout.LayoutParams divLp =
+                    new LinearLayout.LayoutParams(-1, dp(1));
+            divLp.leftMargin = dp(78);
+            chatListBox.addView(divider, divLp);
         }
     }
 
