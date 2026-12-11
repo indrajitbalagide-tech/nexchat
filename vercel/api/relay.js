@@ -20,6 +20,11 @@ async function redis(command) {
   return data.result;
 }
 
+async function isBlocked(room, sender) {
+  const v = await redis(["HGET", `blocked:${room}`, sender]);
+  return v === "1";
+}
+
 async function addMessage(room, sender, kind, text, fileName = "", fileId = "") {
   const id = await redis(["INCR", `counter:${room}`]);
   const msg = { id, sender, kind, text, file_name: fileName,
