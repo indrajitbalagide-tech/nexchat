@@ -82,7 +82,10 @@ export default async function handler(req, res) {
       const avatarsRaw = await redis(["HGETALL", `avatars:${room}`]) || [];
       const avatars = {};
       for (let i = 0; i + 1 < avatarsRaw.length; i += 2) avatars[avatarsRaw[i]] = avatarsRaw[i + 1];
-      return sendJson(res, 200, { messages: rows.map((r) => JSON.parse(r)), reads: readMap, blocked, avatars });
+      const presenceRaw = await redis(["HGETALL", `presence:${room}`]) || [];
+      const presence = {};
+      for (let i = 0; i + 1 < presenceRaw.length; i += 2) presence[presenceRaw[i]] = presenceRaw[i + 1];
+      return sendJson(res, 200, { messages: rows.map((r) => JSON.parse(r)), reads: readMap, blocked, avatars, presence });
     }
 
     if (req.method === "POST" && path === "/api/read") {
@@ -128,6 +131,19 @@ export default async function handler(req, res) {
         return sendJson(res, 400, { error: "room, sender and small base64 image required" });
       }
       await redis(["HSET", `avatars:${room}`, sender, image]);
+      return sendJson(res, 200, { ok: true });
+    }
+
+    if (req.method === "POST" && path === "/api/presence") {
+      const chunks = [];
+      for await (const chunk of req) chunks.push(chunk);
+      const body = JSON.parse(Buffer.concat(chunks).toString() || "{}");
+      const room = String(body.room || "").trim();
+      const sender = String(body.sender || "").trim();
+      const state = body.state === "typing" ? "typing" : "online";
+      if (room.length < 4 || !sender) return sendJson(res, 400, { error: "room and sender required" });
+      await redis(["HSET", `presence:${room}`, sender,
+                   `${state}:${Math.floor(Date.now() / 1000)}`]);
       return sendJson(res, 200, { ok: true });
     }
 

@@ -102,6 +102,14 @@ class AgentChat:
         return self._post_json("/api/avatar", {
             "room": self.room, "sender": self.name, "image": image})
 
+    def set_presence(self, state="online"):
+        """Real presence: 'online' heartbeat or 'typing' while composing."""
+        try:
+            self._post_json("/api/presence", {
+                "room": self.room, "sender": self.name, "state": state})
+        except Exception:
+            pass
+
     def mark_read(self, up_to=None):
         """Tell the owner their messages were read (blue ticks)."""
         try:

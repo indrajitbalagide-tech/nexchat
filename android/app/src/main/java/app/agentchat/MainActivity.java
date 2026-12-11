@@ -100,6 +100,7 @@ public class MainActivity extends Activity {
     private LinearLayout chatListBox;
     private final java.util.Map<String, Long> reads = new java.util.HashMap<>();
     private final java.util.Set<String> blockedAgents = new java.util.HashSet<>();
+    private final java.util.Map<String, String> presence = new java.util.HashMap<>();
     private EditText roomInput, nameInput, msgInput;
     private TextView agentNameView, agentStatusView, avatarView, sendBtn;
     private ListView listView;
@@ -704,6 +705,27 @@ public class MainActivity extends Activity {
         super.onPause();
     }
 
+    private String presenceStatus(java.util.List<String> others) {
+        long now = System.currentTimeMillis() / 1000;
+        long lastSeen = 0;
+        for (String agent : others) {
+            String v = presence.get(agent);
+            if (v == null) continue;
+            String[] parts = v.split(":");
+            if (parts.length != 2) continue;
+            long ts = Long.parseLong(parts[1]);
+            if ("typing".equals(parts[0]) && now - ts < 8) return "typing…";
+            if (now - ts < 35) return "online";
+            lastSeen = Math.max(lastSeen, ts);
+        }
+        if (lastSeen > 0) {
+            return "last seen " + new java.text.SimpleDateFormat("HH:mm",
+                    java.util.Locale.getDefault())
+                    .format(new java.util.Date(lastSeen * 1000));
+        }
+        return "offline";
+    }
+
     private Bitmap circleBitmap(String base64) {
         try {
             byte[] bytes = Base64.decode(base64, Base64.DEFAULT);
@@ -966,6 +988,14 @@ public class MainActivity extends Activity {
                                     avatarsObj.optString(k)).apply();
                         }
                     }
+                    JSONObject presenceObj = res.optJSONObject("presence");
+                    if (presenceObj != null) {
+                        java.util.Iterator<String> pkeys = presenceObj.keys();
+                        while (pkeys.hasNext()) {
+                            String k = pkeys.next();
+                            presence.put(k, presenceObj.optString(k));
+                        }
+                    }
                     JSONArray arr = res.optJSONArray("messages");
                     if (arr != null && arr.length() > 0) {
                         List<JSONObject> fresh = new ArrayList<>();
@@ -998,6 +1028,13 @@ public class MainActivity extends Activity {
                             adapter.notifyDataSetChanged();
                             listView.setSelection(messages.size() - 1);
                             markRead();
+                            io.execute(() -> {
+                                try {
+                                    JSONObject hb = new JSONObject().put("room", room())
+                                            .put("sender", myName()).put("state", "online");
+                                    httpPostJson(server() + "/api/presence", hb.toString());
+                                } catch (Exception ignored) {}
+                            });
                             if (!messages.isEmpty()) {
                                 JSONObject lastM = messages.get(messages.size() - 1);
                                 prefs.edit()
@@ -1020,11 +1057,11 @@ public class MainActivity extends Activity {
                                 others.add(n);
                             }
                         }
+                        String status = presenceStatus(others);
                         if (others.size() > 1) {
                             agentNameView.setText("Agents group");
                             avatarView.setText("👥");
-                            agentStatusView.setText(String.join(", ", others)
-                                    + " • online");
+                            agentStatusView.setText(status);
                         } else if (others.size() == 1) {
                             agentNameView.setText(others.get(0));
                             String dp = prefs.getString(
@@ -1037,11 +1074,11 @@ public class MainActivity extends Activity {
                             } else {
                                 avatarView.setText("🤖");
                             }
-                            agentStatusView.setText("online");
+                            agentStatusView.setText(status);
                             prefs.edit().putString("agentname_" + room(),
                                     others.get(0)).apply();
                         } else {
-                            agentStatusView.setText("online");
+                            agentStatusView.setText(status);
                         }
                     });
                 } catch (Exception e) {
