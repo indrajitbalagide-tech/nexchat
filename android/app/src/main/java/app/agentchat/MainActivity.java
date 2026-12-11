@@ -579,14 +579,51 @@ public class MainActivity extends Activity {
     }
 
     private void saveChat(String code) {
+        saveChat(code, "", "chat");
+    }
+
+    private void saveChat(String code, String name, String type) {
         JSONArray chats = loadChats();
         for (int i = 0; i < chats.length(); i++) {
             if (code.equals(chats.optJSONObject(i).optString("code"))) return;
         }
         try {
-            chats.put(new JSONObject().put("code", code));
+            chats.put(new JSONObject().put("code", code)
+                    .put("name", name).put("type", type));
             prefs.edit().putString("chats", chats.toString()).apply();
+            if (prefs.getString("owner_code", "").isEmpty()) {
+                prefs.edit().putString("owner_code", code).apply();
+            }
         } catch (Exception ignored) {}
+    }
+
+    private String newRoomCode() {
+        String chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+        StringBuilder sb = new StringBuilder("pair-");
+        java.util.Random rnd = new java.util.Random();
+        for (int i = 0; i < 10; i++) sb.append(chars.charAt(rnd.nextInt(chars.length())));
+        return sb.toString();
+    }
+
+    private void createChat(String type) {
+        EditText nameInput = new EditText(this);
+        nameInput.setHint("group".equals(type) ? "Group name" : "Chat name");
+        new AlertDialog.Builder(this)
+                .setTitle("group".equals(type) ? "New group" : "New chat")
+                .setView(nameInput)
+                .setPositiveButton("Create", (d, w) -> {
+                    String name = nameInput.getText().toString().trim();
+                    if (name.isEmpty()) {
+                        name = "group".equals(type) ? "Agents group" : "Agent chat";
+                    }
+                    String code = newRoomCode();
+                    saveChat(code, name, type);
+                    roomInput.setText(code);
+                    connect();
+                    shareCode();
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
     }
 
     private LinearLayout buildHomeView() {
@@ -637,11 +674,11 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams fabLp = new LinearLayout.LayoutParams(dp(56), dp(56));
         fabLp.gravity = Gravity.END;
         fabLp.setMargins(0, dp(8), dp(16), dp(16));
-        fab.setOnClickListener(v -> {
-            roomInput.setText("");
-            homeView.setVisibility(View.GONE);
-            connectView.setVisibility(View.VISIBLE);
-        });
+        fab.setOnClickListener(v -> new AlertDialog.Builder(this)
+                .setTitle("Start")
+                .setItems(new String[]{"💬  New chat", "👥  New group"},
+                        (d, which) -> createChat(which == 1 ? "group" : "chat"))
+                .show());
         root.addView(fab, fabLp);
         return root;
     }
@@ -665,7 +702,8 @@ public class MainActivity extends Activity {
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setGravity(Gravity.CENTER_VERTICAL);
             row.setPadding(dp(14), dp(10), dp(14), dp(10));
-            TextView av = text("🤖", 20, Color.WHITE);
+            TextView av = text("group".equals(chats.optJSONObject(i).optString("type"))
+                    ? "👥" : "🤖", 20, Color.WHITE);
             av.setGravity(Gravity.CENTER);
             av.setBackground(gradient(Color.parseColor("#00A884"),
                     Color.parseColor("#128C7E"), 26));
@@ -681,14 +719,17 @@ public class MainActivity extends Activity {
             LinearLayout col = new LinearLayout(this);
             col.setOrientation(LinearLayout.VERTICAL);
             col.setPadding(dp(12), 0, 0, 0);
+            String savedName = chats.optJSONObject(i).optString("name");
+            String chatType = chats.optJSONObject(i).optString("type");
             String agentName = prefs.getString("agentname_" + code, "");
             String lastSender = prefs.getString("lastsender_" + code, "");
             if (agentName.isEmpty() && !lastSender.isEmpty()
                     && !lastSender.equals(myName())) {
                 agentName = lastSender;
             }
-            TextView name = text(agentName.isEmpty() ? "Agent chat" : agentName,
-                    17, TEXT);
+            String displayName = !savedName.isEmpty() ? savedName
+                    : agentName.isEmpty() ? "Agent chat" : agentName;
+            TextView name = text(displayName, 17, TEXT);
             name.setTypeface(Typeface.DEFAULT_BOLD);
             col.addView(name);
             String last = prefs.getString("last_" + code, code);
