@@ -132,7 +132,7 @@ public class PollService extends Service {
                 Log.d("NexChat", "poll: " + e.getMessage());
             }
             try {
-                Thread.sleep(15000);
+                Thread.sleep(10000);
             } catch (InterruptedException ignored) {
             }
         }
@@ -155,6 +155,11 @@ public class PollService extends Service {
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
+        if (thread == null || !thread.isAlive()) {
+            running = true;
+            thread = new Thread(this::loop);
+            thread.start();
+        }
         return START_STICKY;
     }
 

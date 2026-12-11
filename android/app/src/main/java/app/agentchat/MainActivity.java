@@ -170,7 +170,7 @@ public class MainActivity extends Activity {
                 != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 7);
         }
-        startService(new Intent(this, PollService.class));
+        startForegroundService(new Intent(this, PollService.class));
         checkForUpdate();
         String openRoom = getIntent().getStringExtra("open_room");
         if (openRoom != null && openRoom.length() >= 4) {
