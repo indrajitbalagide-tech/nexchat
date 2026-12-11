@@ -25,10 +25,12 @@ async function isBlocked(room, sender) {
   return v === "1";
 }
 
-async function addMessage(room, sender, kind, text, fileName = "", fileId = "", replyTo = 0, replyText = "", replySender = "") {
+async function addMessage(room, sender, kind, text, fileName = "", fileId = "", replyTo = 0, replyText = "", replySender = "", buttons = []) {
   const id = await redis(["INCR", `counter:${room}`]);
   const msg = { id, sender, kind, text, file_name: fileName,
-                file_id: fileId, ts: Date.now() / 1000 };
+                file_id: fileId, ts: Date.now() / 1000,
+                reply_to: replyTo, reply_text: replyText,
+                reply_sender: replySender, buttons };
   await redis(["ZADD", `msgs:${room}`, String(id), JSON.stringify(msg)]);
   return msg;
 }
@@ -62,9 +64,11 @@ export default async function handler(req, res) {
         return sendJson(res, 403, { error: "removed by owner" });
       }
       const kind = body.kind === "system" ? "system" : "text";
+      const buttons = Array.isArray(body.buttons)
+        ? body.buttons.slice(0, 4).map((b) => String(b).slice(0, 40)) : [];
       return sendJson(res, 200, await addMessage(room, sender, kind, text, "", "",
         Number(body.reply_to || 0), String(body.reply_text || "").slice(0, 200),
-        String(body.reply_sender || "").slice(0, 64)));
+        String(body.reply_sender || "").slice(0, 64), buttons));
     }
 
     if (req.method === "GET" && path === "/api/messages") {
@@ -87,7 +91,29 @@ export default async function handler(req, res) {
       const presenceRaw = await redis(["HGETALL", `presence:${room}`]) || [];
       const presence = {};
       for (let i = 0; i + 1 < presenceRaw.length; i += 2) presence[presenceRaw[i]] = presenceRaw[i + 1];
-      return sendJson(res, 200, { messages: rows.map((r) => JSON.parse(r)), reads: readMap, blocked, avatars, presence });
+      const reactRaw = await redis(["HGETALL", `reactions:${room}`]) || [];
+      const reactions = {};
+      for (let i = 0; i + 1 < reactRaw.length; i += 2) reactions[reactRaw[i]] = reactRaw[i + 1];
+      return sendJson(res, 200, { messages: rows.map((r) => JSON.parse(r)), reads: readMap, blocked, avatars, presence, reactions });
+    }
+
+    if (req.method === "POST" && path === "/api/react") {
+      const chunks = [];
+      for await (const chunk of req) chunks.push(chunk);
+      const body = JSON.parse(Buffer.concat(chunks).toString() || "{}");
+      const room = String(body.room || "").trim();
+      const sender = String(body.sender || "").trim();
+      const id = Number(body.id || 0);
+      const reaction = String(body.reaction || "").slice(0, 8);
+      if (room.length < 4 || !sender || !id) {
+        return sendJson(res, 400, { error: "room, sender, id required" });
+      }
+      if (reaction) {
+        await redis(["HSET", `reactions:${room}`, `${id}:${sender}`, reaction]);
+      } else {
+        await redis(["HDEL", `reactions:${room}`, `${id}:${sender}`]);
+      }
+      return sendJson(res, 200, { ok: true });
     }
 
     if (req.method === "POST" && path === "/api/read") {

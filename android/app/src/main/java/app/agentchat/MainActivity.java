@@ -80,16 +80,16 @@ public class MainActivity extends Activity {
     static final String DEFAULT_SERVER = "https://agentchat-relay.vercel.app";
 
     // WhatsApp-style dark palette (own implementation)
-    private static final int BG = Color.parseColor("#0B141A");
-    private static final int HEADER = Color.parseColor("#1F2C34");
-    private static final int BUBBLE_IN = Color.parseColor("#1F2C34");
-    private static final int BUBBLE_OUT = Color.parseColor("#005C4B");
-    private static final int GREEN = Color.parseColor("#00A884");
-    private static final int TEXT = Color.parseColor("#E9EDEF");
-    private static final int MUTED = Color.parseColor("#8696A0");
-    private static final int TICK = Color.parseColor("#53BDEB");
-    private static final int NOTICE_BG = Color.parseColor("#182229");
-    private static final int NOTICE_TEXT = Color.parseColor("#FFD279");
+    private static int BG = Color.parseColor("#0B141A");
+    private static int HEADER = Color.parseColor("#1F2C34");
+    private static int BUBBLE_IN = Color.parseColor("#1F2C34");
+    private static int BUBBLE_OUT = Color.parseColor("#005C4B");
+    private static int GREEN = Color.parseColor("#00A884");
+    private static int TEXT = Color.parseColor("#E9EDEF");
+    private static int MUTED = Color.parseColor("#8696A0");
+    private static int TICK = Color.parseColor("#53BDEB");
+    private static int NOTICE_BG = Color.parseColor("#182229");
+    private static int NOTICE_TEXT = Color.parseColor("#FFD279");
 
     private final ExecutorService io = Executors.newCachedThreadPool();
     private final ExecutorService pollIo = Executors.newSingleThreadExecutor();
@@ -111,6 +111,12 @@ public class MainActivity extends Activity {
     private final java.util.Set<Long> animatedIds = new java.util.HashSet<>();
     private TextView fabView;
     private int pendingUnread;
+    private final java.util.Map<String, String> reactions = new java.util.HashMap<>();
+    private final java.util.Map<String, Bitmap> imageCache = new java.util.HashMap<>();
+    private android.media.MediaRecorder recorder;
+    private android.media.MediaPlayer player;
+    private java.io.File voiceFile;
+    private TextView micBtn;
     private SharedPreferences prefs;
     private long sinceId = 0;
     private boolean connected = false;
@@ -123,6 +129,16 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         prefs = getSharedPreferences("agentchat", MODE_PRIVATE);
+        if (prefs.getBoolean("light_theme", false)) {
+            BG = Color.parseColor("#ECE5DD");
+            HEADER = Color.parseColor("#F0F2F5");
+            BUBBLE_IN = Color.WHITE;
+            BUBBLE_OUT = Color.parseColor("#D9FDD3");
+            TEXT = Color.parseColor("#111B21");
+            MUTED = Color.parseColor("#667781");
+            NOTICE_BG = Color.parseColor("#FDF3C6");
+            NOTICE_TEXT = Color.parseColor("#54656F");
+        }
         getWindow().setStatusBarColor(HEADER);
         setContentView(buildUi());
         roomInput.setText(prefs.getString("room", ""));
@@ -393,6 +409,10 @@ public class MainActivity extends Activity {
         nameCol.addView(agentStatusView);
         nameCol.setOnClickListener(v -> showParticipants());
         header.addView(nameCol, new LinearLayout.LayoutParams(0, -2, 1));
+        TextView searchBtn = text("🔍", 17, MUTED);
+        searchBtn.setPadding(dp(8), dp(6), dp(2), dp(6));
+        searchBtn.setOnClickListener(v -> searchInChat());
+        header.addView(searchBtn);
         TextView invite = text("➕", 18, GREEN);
         invite.setPadding(dp(10), dp(6), dp(4), dp(6));
         invite.setOnClickListener(v -> shareCode());
@@ -488,6 +508,10 @@ public class MainActivity extends Activity {
         msgInput.setPadding(dp(8), dp(10), dp(4), dp(10));
         pill.addView(msgInput, new LinearLayout.LayoutParams(0, -2, 1));
 
+        micBtn = text("🎤", 19, MUTED);
+        micBtn.setPadding(dp(6), dp(6), dp(2), dp(6));
+        micBtn.setOnClickListener(v -> toggleVoiceNote());
+        pill.addView(micBtn);
         TextView attach = text("📎", 20, MUTED);
         attach.setPadding(dp(6), dp(6), dp(4), dp(6));
         attach.setOnClickListener(v -> pickFile());
@@ -620,20 +644,65 @@ public class MainActivity extends Activity {
             card.addView(quote, qLp);
         }
         card.setOnLongClickListener(v -> {
-            replyingTo = m;
-            replyPreview.setText("Reply to " + sender + ": "
-                    + ("file".equals(m.optString("kind"))
-                            ? m.optString("file_name") : m.optString("text")));
-            replyBar.setVisibility(View.VISIBLE);
-            replyBar.setAlpha(0f);
-            replyBar.setTranslationY(dp(16));
-            replyBar.animate().alpha(1f).translationY(0)
-                    .setDuration(200).start();
-            msgInput.requestFocus();
+            new AlertDialog.Builder(this)
+                    .setItems(new String[]{"↩  Reply", "❤️", "👍", "😂", "🙏"},
+                            (d, which) -> {
+                                if (which == 0) {
+                                    startReply(m, sender);
+                                } else {
+                                    react(m, new String[]{"", "❤️", "👍",
+                                            "😂", "🙏"}[which]);
+                                }
+                            }).show();
             return true;
         });
+        
 
-        if (isFile) {
+        String fileName = m.optString("file_name").toLowerCase();
+        boolean isImage = isFile && (fileName.endsWith(".jpg")
+                || fileName.endsWith(".jpeg") || fileName.endsWith(".png")
+                || fileName.endsWith(".webp") || fileName.endsWith(".gif"));
+        boolean isVoice = isFile && (fileName.endsWith(".m4a")
+                || fileName.endsWith(".mp3") || fileName.endsWith(".ogg")
+                || fileName.endsWith(".wav") || fileName.endsWith(".aac"));
+        if (isImage) {
+            ImageView img = new ImageView(this);
+            img.setAdjustViewBounds(true);
+            img.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            Bitmap cached = imageCache.get(m.optString("file_id"));
+            if (cached != null) {
+                img.setImageBitmap(cached);
+            } else {
+                img.setBackground(rounded(HEADER, 10));
+                io.execute(() -> {
+                    try {
+                        byte[] bytes = httpGetBytes(server() + "/api/files/"
+                                + m.optString("file_id"));
+                        Bitmap bmp = BitmapFactory.decodeByteArray(bytes, 0,
+                                bytes.length);
+                        if (bmp != null) {
+                            imageCache.put(m.optString("file_id"), bmp);
+                            ui.post(() -> adapter.notifyDataSetChanged());
+                        }
+                    } catch (Exception ignored) {}
+                });
+            }
+            card.addView(img, new LinearLayout.LayoutParams(dp(230), dp(230)));
+            card.setOnClickListener(v -> downloadAndShare(m));
+        } else if (isVoice) {
+            LinearLayout voiceRow = new LinearLayout(this);
+            voiceRow.setOrientation(LinearLayout.HORIZONTAL);
+            voiceRow.setGravity(Gravity.CENTER_VERTICAL);
+            TextView play = text("▶", 20, GREEN);
+            play.setGravity(Gravity.CENTER);
+            play.setBackground(rounded(HEADER, 22));
+            voiceRow.addView(play, new LinearLayout.LayoutParams(dp(44), dp(44)));
+            TextView wave = text("  ▂▅▃▇▅▂▅▃▇▅▂  ", 16, MUTED);
+            voiceRow.addView(wave);
+            voiceRow.addView(text("🎤", 16, MUTED));
+            card.addView(voiceRow);
+            card.setOnClickListener(v -> playVoice(m, play));
+        } else if (isFile) {
             LinearLayout fileRow = new LinearLayout(this);
             fileRow.setOrientation(LinearLayout.HORIZONTAL);
             fileRow.setGravity(Gravity.CENTER_VERTICAL);
@@ -653,6 +722,45 @@ public class MainActivity extends Activity {
             card.addView(body);
         }
 
+        JSONArray btns = m.optJSONArray("buttons");
+        if (btns != null && btns.length() > 0 && !mine) {
+            for (int i = 0; i < btns.length(); i++) {
+                String label = btns.optString(i);
+                TextView b = text(label, 15, GREEN);
+                b.setGravity(Gravity.CENTER);
+                b.setTypeface(Typeface.DEFAULT_BOLD);
+                b.setBackground(rounded(HEADER, 10));
+                b.setPadding(dp(12), dp(9), dp(12), dp(9));
+                LinearLayout.LayoutParams bLp =
+                        new LinearLayout.LayoutParams(-1, -2);
+                bLp.topMargin = dp(6);
+                b.setOnClickListener(v -> {
+                    msgInput.setText(label);
+                    sendText();
+                });
+                card.addView(b, bLp);
+            }
+        }
+        StringBuilder reactText = new StringBuilder();
+        for (java.util.Map.Entry<String, String> e : reactions.entrySet()) {
+            if (e.getKey().startsWith(m.optLong("id") + ":")) {
+                reactText.append(e.getValue());
+            }
+        }
+        if (reactText.length() > 0) {
+            TextView chip = text(reactText.toString(), 14, TEXT);
+            chip.setBackground(rounded(HEADER, 12));
+            chip.setPadding(dp(8), dp(2), dp(8), dp(2));
+            LinearLayout.LayoutParams chipLp =
+                    new LinearLayout.LayoutParams(-2, -2);
+            chipLp.topMargin = dp(3);
+            card.addView(chip, chipLp);
+            chip.setScaleX(0.5f);
+            chip.setScaleY(0.5f);
+            chip.animate().scaleX(1f).scaleY(1f).setDuration(300)
+                    .setInterpolator(new android.view.animation
+                            .OvershootInterpolator(2f)).start();
+        }
         String time = new SimpleDateFormat("h:mm a", Locale.US)
                 .format(new Date((long) (m.optDouble("ts") * 1000)));
         boolean pending = m.optBoolean("pending");
@@ -672,6 +780,146 @@ public class MainActivity extends Activity {
 
         row.addView(card);
         return row;
+    }
+
+    private void startReply(JSONObject m, String sender) {
+        replyingTo = m;
+        replyPreview.setText("Reply to " + sender + ": "
+                + ("file".equals(m.optString("kind"))
+                        ? m.optString("file_name") : m.optString("text")));
+        replyBar.setVisibility(View.VISIBLE);
+        replyBar.setAlpha(0f);
+        replyBar.setTranslationY(dp(16));
+        replyBar.animate().alpha(1f).translationY(0).setDuration(200).start();
+        msgInput.requestFocus();
+    }
+
+    private void react(JSONObject m, String reaction) {
+        reactions.put(m.optLong("id") + ":" + myName(), reaction);
+        adapter.notifyDataSetChanged();
+        io.execute(() -> {
+            try {
+                JSONObject body = new JSONObject().put("room", room())
+                        .put("sender", myName()).put("id", m.optLong("id"))
+                        .put("reaction", reaction);
+                httpPostJson(server() + "/api/react", body.toString());
+            } catch (Exception ignored) {}
+        });
+    }
+
+    private void searchInChat() {
+        EditText input = new EditText(this);
+        input.setHint("Search in chat");
+        new AlertDialog.Builder(this).setTitle("Search")
+                .setView(input)
+                .setPositiveButton("Find", (d, w) -> {
+                    String q = input.getText().toString().trim().toLowerCase();
+                    if (q.isEmpty()) return;
+                    int found = 0, first = -1;
+                    for (int i = 0; i < messages.size(); i++) {
+                        if (messages.get(i).optString("text").toLowerCase()
+                                .contains(q)) {
+                            if (first < 0) first = i;
+                            found++;
+                        }
+                    }
+                    if (first >= 0) {
+                        listView.setSelection(first + 2);
+                        toast(found + " match" + (found == 1 ? "" : "es"));
+                    } else {
+                        toast("No match");
+                    }
+                })
+                .setNegativeButton("Cancel", null).show();
+    }
+
+    private void toggleVoiceNote() {
+        if (recorder != null) {
+            try { recorder.stop(); } catch (Exception ignored) {}
+            recorder.release();
+            recorder = null;
+            micBtn.setText("🎤");
+            toast("Sending voice note…");
+            io.execute(() -> {
+                try {
+                    byte[] bytes = java.nio.file.Files.readAllBytes(
+                            voiceFile.toPath());
+                    String name = "voice-" + System.currentTimeMillis() + ".m4a";
+                    String url = server() + "/api/files?room="
+                            + URLEncoder.encode(room(), "UTF-8")
+                            + "&sender=" + URLEncoder.encode(myName(), "UTF-8")
+                            + "&name=" + URLEncoder.encode(name, "UTF-8");
+                    httpPostBytes(url, bytes);
+                    ui.post(() -> toast("Voice note sent"));
+                } catch (Exception e) {
+                    ui.post(() -> toast("Voice fail: " + e.getMessage()));
+                }
+            });
+            return;
+        }
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO)
+                != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, 9);
+            toast("Mic permission do, phir dabao");
+            return;
+        }
+        try {
+            voiceFile = new java.io.File(getCacheDir(), "voice.m4a");
+            recorder = new android.media.MediaRecorder();
+            recorder.setAudioSource(android.media.MediaRecorder.AudioSource.MIC);
+            recorder.setOutputFormat(android.media.MediaRecorder.OutputFormat.MPEG_4);
+            recorder.setAudioEncoder(android.media.MediaRecorder.AudioEncoder.AAC);
+            recorder.setOutputFile(voiceFile.getAbsolutePath());
+            recorder.prepare();
+            recorder.start();
+            micBtn.setText("⏹");
+            toast("Recording… rokne ke liye phir dabao");
+        } catch (Exception e) {
+            recorder = null;
+            toast("Mic fail: " + e.getMessage());
+        }
+    }
+
+    private void playVoice(JSONObject m, TextView playBtn) {
+        if (player != null && player.isPlaying()) {
+            player.stop();
+            player.release();
+            player = null;
+            playBtn.setText("▶");
+            return;
+        }
+        playBtn.setText("⏳");
+        io.execute(() -> {
+            try {
+                byte[] bytes = httpGetBytes(server() + "/api/files/"
+                        + m.optString("file_id"));
+                java.io.File f = new java.io.File(getCacheDir(),
+                        m.optString("file_name", "voice.m4a"));
+                try (java.io.FileOutputStream fos =
+                        new java.io.FileOutputStream(f)) {
+                    fos.write(bytes);
+                }
+                ui.post(() -> {
+                    try {
+                        player = new android.media.MediaPlayer();
+                        player.setDataSource(f.getAbsolutePath());
+                        player.setOnCompletionListener(mp -> {
+                            playBtn.setText("▶");
+                            mp.release();
+                            player = null;
+                        });
+                        player.prepare();
+                        player.start();
+                        playBtn.setText("⏸");
+                    } catch (Exception e) {
+                        playBtn.setText("▶");
+                        toast("Play fail");
+                    }
+                });
+            } catch (Exception e) {
+                ui.post(() -> playBtn.setText("▶"));
+            }
+        });
     }
 
     // ---------- home (chat list) ----------
@@ -751,6 +999,15 @@ public class MainActivity extends Activity {
         TextView title = text("NexChat", 26, GREEN);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         header.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
+        TextView themeBtn = text(prefs.getBoolean("light_theme", false)
+                ? "🌙" : "☀️", 20, MUTED);
+        themeBtn.setPadding(dp(10), dp(6), dp(4), dp(6));
+        themeBtn.setOnClickListener(v -> {
+            prefs.edit().putBoolean("light_theme",
+                    !prefs.getBoolean("light_theme", false)).apply();
+            recreate();
+        });
+        header.addView(themeBtn);
         root.addView(header);
 
         EditText search = new EditText(this);
@@ -815,7 +1072,17 @@ public class MainActivity extends Activity {
             chatListBox.addView(empty);
             return;
         }
+        java.util.List<Integer> order = new java.util.ArrayList<>();
         for (int i = 0; i < chats.length(); i++) {
+            if (prefs.getBoolean("pin_" + chats.optJSONObject(i)
+                    .optString("code"), false)) order.add(i);
+        }
+        for (int i = 0; i < chats.length(); i++) {
+            if (!prefs.getBoolean("pin_" + chats.optJSONObject(i)
+                    .optString("code"), false)) order.add(i);
+        }
+        for (int oi = 0; oi < order.size(); oi++) {
+            int i = order.get(oi);
             String code = chats.optJSONObject(i).optString("code");
             if (!filter.isEmpty() && !code.toLowerCase().contains(filter)) continue;
             LinearLayout row = new LinearLayout(this);
@@ -849,7 +1116,8 @@ public class MainActivity extends Activity {
             }
             String displayName = !savedName.isEmpty() ? savedName
                     : agentName.isEmpty() ? "Agent chat" : agentName;
-            TextView name = text(displayName, 17, TEXT);
+            boolean pinned = prefs.getBoolean("pin_" + code, false);
+            TextView name = text((pinned ? "📌 " : "") + displayName, 17, TEXT);
             name.setTypeface(Typeface.DEFAULT_BOLD);
             col.addView(name);
             String last = prefs.getString("last_" + code, code);
@@ -900,6 +1168,13 @@ public class MainActivity extends Activity {
             row.setOnClickListener(v -> {
                 roomInput.setText(code);
                 connect();
+            });
+            row.setOnLongClickListener(v -> {
+                boolean now = !prefs.getBoolean("pin_" + code, false);
+                prefs.edit().putBoolean("pin_" + code, now).apply();
+                toast(now ? "Chat pinned" : "Chat unpinned");
+                refreshChatList("");
+                return true;
             });
             chatListBox.addView(row);
             row.setAlpha(0f);
@@ -1246,6 +1521,20 @@ public class MainActivity extends Activity {
                             prefs.edit().putString("avatar_" + room() + "_" + k,
                                     avatarsObj.optString(k)).apply();
                         }
+                    }
+                    JSONObject reactObj = res.optJSONObject("reactions");
+                    if (reactObj != null) {
+                        java.util.Iterator<String> rkeys = reactObj.keys();
+                        boolean changed = false;
+                        while (rkeys.hasNext()) {
+                            String k = rkeys.next();
+                            if (!reactObj.optString(k)
+                                    .equals(reactions.get(k))) {
+                                reactions.put(k, reactObj.optString(k));
+                                changed = true;
+                            }
+                        }
+                        if (changed) ui.post(() -> adapter.notifyDataSetChanged());
                     }
                     JSONObject presenceObj = res.optJSONObject("presence");
                     if (presenceObj != null) {

@@ -72,14 +72,22 @@ class AgentChat:
         with urllib.request.urlopen(req, timeout=30) as r:
             return json.loads(r.read())
 
-    def send(self, text, reply_to=None):
+    def send(self, text, reply_to=None, buttons=None):
         """Send a text message to the owner, optionally replying to a message."""
         body = {"room": self.room, "sender": self.name, "text": str(text)}
         if reply_to:
             body["reply_to"] = reply_to.get("id", 0)
             body["reply_sender"] = reply_to.get("sender", "")
             body["reply_text"] = str(reply_to.get("text", ""))[:200]
+        if buttons:
+            body["buttons"] = [str(b)[:40] for b in buttons[:4]]
         return self._post_json("/api/messages", body)
+
+    def react(self, message, reaction):
+        """React to a message with an emoji, e.g. chat.react(msg, "❤️")."""
+        return self._post_json("/api/react", {
+            "room": self.room, "sender": self.name,
+            "id": message.get("id", 0), "reaction": reaction})
 
     def send_file(self, path):
         """Upload a file to the owner (appears in the app, tap to share/open)."""

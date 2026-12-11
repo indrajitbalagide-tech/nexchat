@@ -10,8 +10,8 @@ android {
         applicationId "app.agentchat"
         minSdk 29
         targetSdk 34
-        versionCode 28
-        versionName "3.18"
+        versionCode 29
+        versionName "3.19"
     }
 
     signingConfigs {
