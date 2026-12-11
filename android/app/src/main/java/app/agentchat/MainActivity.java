@@ -53,7 +53,8 @@ public class MainActivity extends Activity {
     private ArrayAdapter<String> adapter;
     private final List<String> rows = new ArrayList<>();
 
-    private EditText serverInput, roomInput, nameInput, msgInput;
+    private EditText roomInput, nameInput, msgInput;
+    private static final String DEFAULT_SERVER = "https://agentchat-relay.onrender.com";
     private TextView statusView;
     private ListView listView;
     private SharedPreferences prefs;
@@ -66,7 +67,6 @@ public class MainActivity extends Activity {
         super.onCreate(savedInstanceState);
         prefs = getSharedPreferences("agentchat", MODE_PRIVATE);
         setContentView(buildUi());
-        serverInput.setText(prefs.getString("server", "http://127.0.0.1:8765"));
         roomInput.setText(prefs.getString("room", ""));
         nameInput.setText(prefs.getString("name", "Owner"));
         if (!roomInput.getText().toString().trim().isEmpty()) connect();
@@ -89,15 +89,13 @@ public class MainActivity extends Activity {
         root.addView(title);
 
         statusView = new TextView(this);
-        statusView.setText("Not connected. Server + room code daalo, Connect dabao.");
+        statusView.setText("Pairing code daalo, Connect dabao. Bas.");
         statusView.setTextColor(Color.parseColor("#8696A0"));
         statusView.setPadding(dp(16), 0, dp(16), dp(8));
         root.addView(statusView);
 
-        serverInput = field("Relay server (e.g. http://127.0.0.1:8765)");
-        roomInput = field("Room code (agent ke saath shared secret)");
+        roomInput = field("Pairing code (agent ne diya hua code)");
         nameInput = field("Your name");
-        root.addView(serverInput);
         root.addView(roomInput);
         root.addView(nameInput);
 
@@ -180,9 +178,7 @@ public class MainActivity extends Activity {
     }
 
     private String server() {
-        String s = serverInput.getText().toString().trim();
-        while (s.endsWith("/")) s = s.substring(0, s.length() - 1);
-        return s;
+        return prefs.getString("server", DEFAULT_SERVER);
     }
 
     private String room() {
@@ -196,17 +192,17 @@ public class MainActivity extends Activity {
 
     private void connect() {
         if (room().length() < 4) {
-            toast("Room code kam se kam 4 character ka rakho");
+            toast("Pairing code daalo (agent ne diya hoga)");
             return;
         }
-        prefs.edit().putString("server", server()).putString("room", room())
+        prefs.edit().putString("room", room())
                 .putString("name", myName()).apply();
         connected = true;
         sinceId = 0;
         messages.clear();
         rows.clear();
         adapter.notifyDataSetChanged();
-        status("Connected: room " + room() + " — agent ko yahi code do");
+        status("Connected! Code: " + room() + " — agent ko yahi code do");
         startPolling();
     }
 
@@ -236,10 +232,9 @@ public class MainActivity extends Activity {
                             listView.setSelection(rows.size() - 1);
                         });
                     }
-                    ui.post(() -> status("Connected: room " + room()));
+                    ui.post(() -> status("Connected! Code: " + room()));
                 } catch (Exception e) {
-                    ui.post(() -> status("Relay nahi mil raha: " + server()
-                            + " (relay chal raha hai?)"));
+                    ui.post(() -> status("Server jag raha hai... 30 second ruko"));
                 }
                 try {
                     Thread.sleep(2000);

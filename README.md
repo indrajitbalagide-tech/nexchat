@@ -14,23 +14,17 @@ agent. Only three things: **messaging, file upload, share.** Nothing else.
                     files                            files
 ```
 
-The **room code** is the shared secret between one agent and its owner —
-like a phone number only the two of them know. Use a long random code
-(the app can generate one).
+**One-time pairing code, no login anywhere.** The agent generates a pairing
+code, the owner types it in the app, and they are connected. The code is the
+shared secret between that agent and its owner — like a phone number only
+the two of them know.
 
 ## Quick start (5 minutes, even on one phone)
 
-1. **Start the relay** (any computer, VPS, or Termux on the phone itself):
-   ```bash
-   python3 server/relay.py          # listens on port 8765
-   ```
-2. **Install the app** on the owner's phone (build below, or grab the APK
-   from Releases). Enter the relay URL + a room code, tap **Connect**.
-3. **Connect your agent** with the same room code:
+1. **Agent generates a pairing code:**
    ```python
    from agentchat import AgentChat
-   chat = AgentChat(server="http://127.0.0.1:8765",
-                    room="my-secret-code", name="Jarvis")
+   chat = AgentChat.pair(name="Jarvis")   # prints: Pairing code: pair-XXXXXXXXXX
    chat.send("Hello bhai, main online hu.")
    chat.send_file("report.pdf")
 
@@ -38,7 +32,14 @@ like a phone number only the two of them know. Use a long random code
        print(msg["sender"], msg["text"])
        chat.send("Samajh gaya: " + msg["text"])
    ```
-   Try it instantly: `python3 sdk/echo_agent.py my-secret-code`
+2. **Owner installs the app**, types the pairing code, taps **Connect**.
+   Done — no server settings, no login, no signup.
+3. Chat. Files both ways; tap a received file to download + share.
+
+Self-hosting the relay instead of the default public one:
+`python3 server/relay.py` (any computer, VPS, or Termux on the phone), then
+pass `server="http://127.0.0.1:8765"` in the SDK. One-click deploy:
+`render.yaml` is included for Render.
 
 ## Connect existing agents (ChatGPT, Claude, Grok, Muse, ...)
 

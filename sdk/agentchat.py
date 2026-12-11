@@ -1,10 +1,12 @@
 """
 AgentChat Python SDK — give any AI agent a chat line to its owner.
 
+One-time pairing code, no login anywhere:
+
     from agentchat import AgentChat
 
-    chat = AgentChat(server="http://127.0.0.1:8765", room="my-secret-code",
-                     name="Jarvis")
+    chat = AgentChat.pair(name="Jarvis")   # prints a pairing code
+    # Owner types that code in the AgentChat app. Connected.
     chat.send("Hello bhai, main online hu.")
     chat.send_file("report.pdf")
 
@@ -16,17 +18,36 @@ Zero dependencies: Python 3 standard library only.
 """
 import json
 import os
+import secrets
+import string
 import time
 import urllib.parse
 import urllib.request
 
+DEFAULT_SERVER = "https://agentchat-relay.onrender.com"
+
+
+def generate_pairing_code():
+    """One-time pairing code: agent generates it, owner types it in the app."""
+    chars = string.ascii_uppercase + string.digits
+    return "pair-" + "".join(secrets.choice(chars) for _ in range(10))
+
 
 class AgentChat:
-    def __init__(self, server, room, name):
+    def __init__(self, room, name, server=DEFAULT_SERVER):
         self.server = server.rstrip("/")
         self.room = room
         self.name = name
         self._since = 0
+
+    @classmethod
+    def pair(cls, name, server=DEFAULT_SERVER):
+        """Generate a one-time pairing code and connect with it.
+        Tell the owner the code; they type it in the AgentChat app. Done."""
+        code = generate_pairing_code()
+        print(f"Pairing code: {code}")
+        print("Owner ko bolo AgentChat app me ye code daalein.")
+        return cls(room=code, name=name, server=server)
 
     def _post_json(self, path, obj):
         req = urllib.request.Request(
