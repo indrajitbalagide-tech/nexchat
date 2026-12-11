@@ -108,6 +108,8 @@ public class MainActivity extends Activity {
     private TextView agentNameView, agentStatusView, avatarView, sendBtn;
     private ListView listView;
     private BaseAdapter adapter;
+    private final java.util.Set<Long> animatedIds = new java.util.HashSet<>();
+    private TextView fabView;
     private SharedPreferences prefs;
     private long sinceId = 0;
     private boolean connected = false;
@@ -368,6 +370,7 @@ public class MainActivity extends Activity {
             chatView.setVisibility(View.GONE);
             refreshChatList("");
             homeView.setVisibility(View.VISIBLE);
+            slideIn(homeView, -60);
         });
         header.addView(back);
 
@@ -406,7 +409,16 @@ public class MainActivity extends Activity {
             @Override public Object getItem(int i) { return messages.get(i); }
             @Override public long getItemId(int i) { return i; }
             @Override public View getView(int pos, View convert, ViewGroup parent) {
-                return bubble(messages.get(pos));
+                View v = bubble(messages.get(pos));
+                long id = messages.get(pos).optLong("id");
+                if (pos == messages.size() - 1 && id != 0
+                        && !animatedIds.contains(id)) {
+                    animatedIds.add(id);
+                    boolean mine = messages.get(pos).optString("sender")
+                            .equals(myName());
+                    popIn(v, mine ? 28 : -28);
+                }
+                return v;
             }
         };
         TextView dateChip = text(new java.text.SimpleDateFormat("d MMMM yyyy",
@@ -490,7 +502,15 @@ public class MainActivity extends Activity {
         sendBtn.setElevation(dp(3));
         LinearLayout.LayoutParams sendLp = new LinearLayout.LayoutParams(dp(50), dp(50));
         sendLp.leftMargin = dp(6);
-        sendBtn.setOnClickListener(v -> sendText());
+        sendBtn.setOnClickListener(v -> {
+            v.animate().scaleX(0.82f).scaleY(0.82f).setDuration(70)
+                    .withEndAction(() -> v.animate().scaleX(1f).scaleY(1f)
+                            .setDuration(160)
+                            .setInterpolator(new android.view.animation
+                                    .OvershootInterpolator(2f)).start())
+                    .start();
+            sendText();
+        });
         inputRow.addView(sendBtn, sendLp);
 
         root.addView(inputRow);
@@ -507,6 +527,26 @@ public class MainActivity extends Activity {
         int[] colors = {0xFFF15C6D, 0xFF53BDEB, 0xFFFFD279, 0xFF25D366,
                 0xFFD18FE0, 0xFFFF9F68, 0xFF6EE7C8};
         return colors[Math.abs(name.hashCode()) % colors.length];
+    }
+
+    private void popIn(View v, float fromX) {
+        v.setAlpha(0f);
+        v.setTranslationX(dp((int) fromX));
+        v.setTranslationY(dp(14));
+        v.setScaleX(0.92f);
+        v.setScaleY(0.92f);
+        v.animate().alpha(1f).translationX(0).translationY(0)
+                .scaleX(1f).scaleY(1f).setDuration(260)
+                .setInterpolator(new android.view.animation.OvershootInterpolator(1.2f))
+                .start();
+    }
+
+    private void slideIn(View v, int fromXDp) {
+        v.setAlpha(0f);
+        v.setTranslationX(dp(fromXDp));
+        v.animate().alpha(1f).translationX(0).setDuration(240)
+                .setInterpolator(new android.view.animation.DecelerateInterpolator())
+                .start();
     }
 
     private View bubble(JSONObject m) {
@@ -564,6 +604,10 @@ public class MainActivity extends Activity {
                     + ("file".equals(m.optString("kind"))
                             ? m.optString("file_name") : m.optString("text")));
             replyBar.setVisibility(View.VISIBLE);
+            replyBar.setAlpha(0f);
+            replyBar.setTranslationY(dp(16));
+            replyBar.animate().alpha(1f).translationY(0)
+                    .setDuration(200).start();
             msgInput.requestFocus();
             return true;
         });
@@ -714,6 +758,7 @@ public class MainActivity extends Activity {
         root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
 
         TextView fab = text("💬", 24, Color.WHITE);
+        fabView = fab;
         fab.setGravity(Gravity.CENTER);
         GradientDrawable fabBg = gradient(Color.parseColor("#25D366"),
                 Color.parseColor("#00A884"), 16);
@@ -728,6 +773,12 @@ public class MainActivity extends Activity {
                         (d, which) -> createChat(which == 1 ? "group" : "chat"))
                 .show());
         root.addView(fab, fabLp);
+        fab.setScaleX(0f);
+        fab.setScaleY(0f);
+        fab.animate().scaleX(1f).scaleY(1f).setStartDelay(250)
+                .setDuration(320)
+                .setInterpolator(new android.view.animation.OvershootInterpolator(1.6f))
+                .start();
         return root;
     }
 
@@ -797,6 +848,11 @@ public class MainActivity extends Activity {
                 connect();
             });
             chatListBox.addView(row);
+            row.setAlpha(0f);
+            row.setTranslationY(dp(18));
+            row.animate().alpha(1f).translationY(0)
+                    .setStartDelay(Math.min(i * 45L, 360)).setDuration(240)
+                    .start();
             View divider = new View(this);
             divider.setBackgroundColor(Color.parseColor("#1F2C34"));
             LinearLayout.LayoutParams divLp =
@@ -1096,6 +1152,7 @@ public class MainActivity extends Activity {
         connectView.setVisibility(View.GONE);
         homeView.setVisibility(View.GONE);
         chatView.setVisibility(View.VISIBLE);
+        slideIn(chatView, 60);
         agentStatusView.setText("connecting…");
         startPolling();
     }
