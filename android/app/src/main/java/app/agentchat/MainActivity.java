@@ -1271,20 +1271,39 @@ public class MainActivity extends Activity {
         io.execute(() -> {
             try {
                 byte[] bytes = httpGetBytes(server() + "/api/files/" + fileId);
-                ContentValues cv = new ContentValues();
-                cv.put(MediaStore.Downloads.DISPLAY_NAME, name);
-                cv.put(MediaStore.Downloads.RELATIVE_PATH, "Download/NexChat");
-                Uri uri = getContentResolver().insert(
-                        MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv);
-                try (OutputStream out = getContentResolver().openOutputStream(uri)) {
-                    out.write(bytes);
+                java.io.File dir = new java.io.File(getExternalFilesDir(null),
+                        "downloads");
+                dir.mkdirs();
+                java.io.File out = new java.io.File(dir, name);
+                try (java.io.FileOutputStream fos = new java.io.FileOutputStream(out)) {
+                    fos.write(bytes);
                 }
                 ui.post(() -> {
-                    Intent share = new Intent(Intent.ACTION_SEND);
-                    share.setType("*/*");
-                    share.putExtra(Intent.EXTRA_STREAM, uri);
-                    share.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-                    startActivity(Intent.createChooser(share, "Share / open: " + name));
+                    Uri uri = Uri.parse("content://app.agentchat.files/"
+                            + Uri.encode(name));
+                    String lower = name.toLowerCase();
+                    String mime = lower.endsWith(".apk")
+                            ? "application/vnd.android.package-archive"
+                            : lower.endsWith(".jpg") || lower.endsWith(".jpeg")
+                            ? "image/jpeg"
+                            : lower.endsWith(".png") ? "image/png"
+                            : lower.endsWith(".pdf") ? "application/pdf"
+                            : lower.endsWith(".mp4") ? "video/mp4"
+                            : lower.endsWith(".mp3") ? "audio/mpeg"
+                            : lower.endsWith(".txt") ? "text/plain" : "*/*";
+                    Intent open = new Intent(Intent.ACTION_VIEW);
+                    open.setDataAndType(uri, mime);
+                    open.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                            | Intent.FLAG_ACTIVITY_NEW_TASK);
+                    try {
+                        startActivity(open);
+                    } catch (Exception e) {
+                        Intent share = new Intent(Intent.ACTION_SEND);
+                        share.setType(mime);
+                        share.putExtra(Intent.EXTRA_STREAM, uri);
+                        share.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                        startActivity(Intent.createChooser(share, "Share: " + name));
+                    }
                 });
             } catch (Exception e) {
                 ui.post(() -> toast("Download fail: " + e.getMessage()));

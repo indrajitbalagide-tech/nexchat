@@ -20,15 +20,28 @@ public class ApkProvider extends ContentProvider {
     @Override
     public ParcelFileDescriptor openFile(Uri uri, String mode)
             throws FileNotFoundException {
-        File dir = new File(getContext().getExternalFilesDir(null), "updates");
-        File file = new File(dir, uri.getLastPathSegment());
+        String name = uri.getLastPathSegment();
+        File file = new File(new File(getContext().getExternalFilesDir(null),
+                "updates"), name);
+        if (!file.exists()) {
+            file = new File(new File(getContext().getExternalFilesDir(null),
+                    "downloads"), name);
+        }
         if (!file.exists()) throw new FileNotFoundException(uri.toString());
         return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY);
     }
 
     @Override
     public String getType(Uri uri) {
-        return "application/vnd.android.package-archive";
+        String name = uri.getLastPathSegment().toLowerCase();
+        if (name.endsWith(".apk")) return "application/vnd.android.package-archive";
+        if (name.endsWith(".jpg") || name.endsWith(".jpeg")) return "image/jpeg";
+        if (name.endsWith(".png")) return "image/png";
+        if (name.endsWith(".pdf")) return "application/pdf";
+        if (name.endsWith(".mp4")) return "video/mp4";
+        if (name.endsWith(".mp3")) return "audio/mpeg";
+        if (name.endsWith(".txt")) return "text/plain";
+        return "*/*";
     }
 
     @Override
