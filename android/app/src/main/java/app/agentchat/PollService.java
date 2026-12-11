@@ -100,6 +100,8 @@ public class PollService extends Service {
                         if (!sender.equals(myName)
                                 && !"system".equals(m.optString("kind"))
                                 && !(appForeground && code.equals(openRoom))) {
+                            prefs.edit().putInt("unread_" + code,
+                                    prefs.getInt("unread_" + code, 0) + 1).apply();
                             String body = "file".equals(m.optString("kind"))
                                     ? "📎 " + m.optString("file_name")
                                     : m.optString("text");

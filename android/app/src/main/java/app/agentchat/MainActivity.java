@@ -110,6 +110,7 @@ public class MainActivity extends Activity {
     private BaseAdapter adapter;
     private final java.util.Set<Long> animatedIds = new java.util.HashSet<>();
     private TextView fabView;
+    private int pendingUnread;
     private SharedPreferences prefs;
     private long sinceId = 0;
     private boolean connected = false;
@@ -551,6 +552,26 @@ public class MainActivity extends Activity {
 
     private View bubble(JSONObject m) {
         String sender = m.optString("sender");
+        if ("unread".equals(m.optString("kind"))) {
+            LinearLayout wrap = new LinearLayout(this);
+            wrap.setGravity(Gravity.CENTER);
+            wrap.setPadding(dp(24), dp(6), dp(24), dp(6));
+            TextView chip = text(m.optString("text"), 12,
+                    Color.parseColor("#25D366"));
+            chip.setTypeface(Typeface.DEFAULT_BOLD);
+            chip.setGravity(Gravity.CENTER);
+            chip.setBackground(rounded(Color.parseColor("#0B2E22"), 8));
+            chip.setPadding(dp(14), dp(6), dp(14), dp(6));
+            wrap.addView(chip);
+            chip.setScaleX(0.6f);
+            chip.setScaleY(0.6f);
+            chip.setAlpha(0f);
+            chip.animate().scaleX(1f).scaleY(1f).alpha(1f)
+                    .setDuration(380)
+                    .setInterpolator(new android.view.animation
+                            .OvershootInterpolator(1.8f)).start();
+            return wrap;
+        }
         if ("system".equals(m.optString("kind"))) {
             LinearLayout wrap = new LinearLayout(this);
             wrap.setGravity(Gravity.CENTER);
@@ -832,17 +853,50 @@ public class MainActivity extends Activity {
             name.setTypeface(Typeface.DEFAULT_BOLD);
             col.addView(name);
             String last = prefs.getString("last_" + code, code);
-            TextView preview = text(last, 13, MUTED);
+            int unread = prefs.getInt("unread_" + code, 0);
+            TextView preview = text(last, 13, unread > 0 ? TEXT : MUTED);
+            if (unread > 0) preview.setTypeface(Typeface.DEFAULT_BOLD);
             preview.setSingleLine(true);
             preview.setEllipsize(android.text.TextUtils.TruncateAt.END);
             col.addView(preview);
             row.addView(col, new LinearLayout.LayoutParams(0, -2, 1));
             long lastTs = prefs.getLong("lastts_" + code, 0);
+            LinearLayout metaCol = new LinearLayout(this);
+            metaCol.setOrientation(LinearLayout.VERTICAL);
+            metaCol.setGravity(Gravity.END);
             if (lastTs > 0) {
-                row.addView(text(new java.text.SimpleDateFormat("HH:mm",
+                metaCol.addView(text(new java.text.SimpleDateFormat("HH:mm",
                         java.util.Locale.getDefault())
-                        .format(new java.util.Date(lastTs * 1000)), 12, MUTED));
+                        .format(new java.util.Date(lastTs * 1000)), 12,
+                        unread > 0 ? Color.parseColor("#25D366") : MUTED));
             }
+            if (unread > 0) {
+                TextView badge = text(String.valueOf(unread), 12, Color.BLACK);
+                badge.setTypeface(Typeface.DEFAULT_BOLD);
+                badge.setGravity(Gravity.CENTER);
+                badge.setBackground(gradient(Color.parseColor("#25D366"),
+                        Color.parseColor("#25D366"), 11));
+                LinearLayout.LayoutParams badgeLp =
+                        new LinearLayout.LayoutParams(dp(22), dp(22));
+                badgeLp.topMargin = dp(4);
+                badgeLp.gravity = Gravity.END;
+                metaCol.addView(badge, badgeLp);
+                badge.setScaleX(0f);
+                badge.setScaleY(0f);
+                badge.animate().scaleX(1f).scaleY(1f)
+                        .setStartDelay(200 + Math.min(i * 45L, 360))
+                        .setDuration(340)
+                        .setInterpolator(new android.view.animation
+                                .OvershootInterpolator(2.2f))
+                        .withEndAction(() -> badge.animate()
+                                .scaleX(1.18f).scaleY(1.18f).setDuration(220)
+                                .withEndAction(() -> badge.animate()
+                                        .scaleX(1f).scaleY(1f)
+                                        .setDuration(220).start())
+                                .start())
+                        .start();
+            }
+            row.addView(metaCol);
             row.setOnClickListener(v -> {
                 roomInput.setText(code);
                 connect();
@@ -1144,6 +1198,8 @@ public class MainActivity extends Activity {
                 Color.parseColor("#128C7E"), 21));
         agentStatusView.setText("connecting…");
         connected = true;
+        pendingUnread = prefs.getInt("unread_" + room(), 0);
+        prefs.edit().putInt("unread_" + room(), 0).apply();
         sinceId = 0;
         participants.clear();
         participants.add(myName());
@@ -1227,6 +1283,20 @@ public class MainActivity extends Activity {
                                     agentNameView.setText(s);
                                     avatarView.setText(s.substring(0, 1).toUpperCase());
                                 }
+                            }
+                            if (pendingUnread > 0) {
+                                int idx = Math.max(0,
+                                        messages.size() - pendingUnread);
+                                try {
+                                    messages.add(idx, new JSONObject()
+                                            .put("kind", "unread")
+                                            .put("sender", "")
+                                            .put("text", pendingUnread
+                                                    + (pendingUnread == 1
+                                                    ? " unread message"
+                                                    : " unread messages")));
+                                } catch (Exception ignored) {}
+                                pendingUnread = 0;
                             }
                             adapter.notifyDataSetChanged();
                             listView.setSelection(messages.size() - 1);
