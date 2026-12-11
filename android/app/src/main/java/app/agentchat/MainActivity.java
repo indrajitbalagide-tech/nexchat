@@ -117,6 +117,8 @@ public class MainActivity extends Activity {
     private android.media.MediaPlayer player;
     private java.io.File voiceFile;
     private TextView micBtn;
+    private long lastTapTime;
+    private long lastTapId;
     private SharedPreferences prefs;
     private long sinceId = 0;
     private boolean connected = false;
@@ -720,6 +722,20 @@ public class MainActivity extends Activity {
         } else {
             TextView body = text(m.optString("text"), 16, TEXT);
             card.addView(body);
+            card.setOnClickListener(v -> {
+                long now = System.currentTimeMillis();
+                if (lastTapId == m.optLong("id") && now - lastTapTime < 350) {
+                    react(m, "❤️");
+                    v.animate().scaleX(1.04f).scaleY(1.04f).setDuration(110)
+                            .withEndAction(() -> v.animate().scaleX(1f)
+                                    .scaleY(1f).setDuration(160).start())
+                            .start();
+                    lastTapId = 0;
+                } else {
+                    lastTapId = m.optLong("id");
+                    lastTapTime = now;
+                }
+            });
         }
 
         JSONArray btns = m.optJSONArray("buttons");
