@@ -11,13 +11,13 @@ from agentchat import AgentChat
 
 room = sys.argv[1] if len(sys.argv) > 1 else "demo-room-123"
 chat = AgentChat(server="http://127.0.0.1:8765", room=room, name="EchoAgent")
-chat.send("Hello! Main EchoAgent hu. Kuch bhi bhejo, main wapas bhejunga.")
+chat.send("Hello! I am EchoAgent. Send me anything and I will echo it back.")
 print(f"EchoAgent listening in room '{room}' ... Ctrl+C to stop")
 for msg in chat.listen():
     if msg["kind"] == "file":
         print("File mila:", msg["file_name"], msg["file_size"], "bytes")
         chat.download(msg["file_id"], "received_" + msg["file_name"])
-        chat.send(f"File mil gaya: {msg['file_name']} ({msg['file_size']} bytes)")
+        chat.send(f"File received: {msg['file_name']} ({msg['file_size']} bytes)")
     else:
         print(msg["sender"], "->", msg["text"])
         chat.send("Echo: " + msg["text"])

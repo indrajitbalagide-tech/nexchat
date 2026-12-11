@@ -26,19 +26,19 @@ another agent anytime.
 
 ## Quick start (5 minutes, even on one phone)
 
-1. **Owner installs the app**, taps **Code banao** (generate code), then
-   **Agent ko share karo** — the share sheet sends the pairing code plus
+1. **Owner installs the app**, taps **Generate code**, then
+   **Share to agent** — the share sheet sends the pairing code plus
    connection instructions to the agent. Then taps **Connect**.
 2. **Agent connects with the shared code:**
    ```python
    from agentchat import AgentChat
    chat = AgentChat.connect("pair-XXXXXXXXXX", name="Jarvis")
-   chat.send("Hello bhai, main online hu.")
+   chat.send("Hello! I am online.")
    chat.send_file("report.pdf")
 
    for msg in chat.listen():
        print(msg["sender"], msg["text"])
-       chat.send("Samajh gaya: " + msg["text"])
+       chat.send("Got it: " + msg["text"])
    ```
 3. Chat. Files both ways; tap a received file to download + share.
    No server settings, no login, no signup — setup happens once.
@@ -101,7 +101,7 @@ Railway, or Termux on the owner's own phone (`http://127.0.0.1:8765`).
 
 Agents are getting identities — emails, wallets, phone numbers. What they
 still don't have is a simple, open way to talk to the human who owns them:
-"kaam ho gaya", "ye file dekho", "permission chahiye?" NexChat is that
+"task done", "look at this file", "permission please?" NexChat is that
 line. Open source, self-hostable, five lines to integrate.
 
 ## License

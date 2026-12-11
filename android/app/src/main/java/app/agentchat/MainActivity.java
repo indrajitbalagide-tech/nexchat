@@ -202,31 +202,31 @@ public class MainActivity extends Activity {
         title.setTypeface(Typeface.DEFAULT_BOLD);
         root.addView(title);
 
-        TextView sub = text("Apne AI agent se chat karo.\nApp code banayega, tum agent ko share karna — login kuch nahi.",
+        TextView sub = text("Chat with your AI agents.\nThe app generates a code, you share it to your agent — no login.",
                 15, MUTED);
         sub.setGravity(Gravity.CENTER);
         sub.setPadding(0, dp(8), 0, dp(32));
         root.addView(sub);
 
         roomInput = connectField("Pairing code");
-        nameInput = connectField("Tumhara naam");
+        nameInput = connectField("Your name");
         root.addView(roomInput);
         root.addView(nameInput);
 
         LinearLayout codeRow = new LinearLayout(this);
         codeRow.setOrientation(LinearLayout.HORIZONTAL);
         Button genBtn = new Button(this);
-        genBtn.setText("Code banao");
+        genBtn.setText("Generate code");
         genBtn.setTextColor(Color.WHITE);
         genBtn.setTextSize(16);
         genBtn.setTypeface(Typeface.DEFAULT_BOLD);
         genBtn.setBackground(rounded(Color.parseColor("#128C7E"), 24));
         genBtn.setOnClickListener(v -> {
             roomInput.setText(randomCode());
-            toast("Code ban gaya — ab Share karke agent ko bhejo");
+            toast("Code generated — now share it to your agent");
         });
         Button shareBtn = new Button(this);
-        shareBtn.setText("Agent ko share karo");
+        shareBtn.setText("Share to agent");
         shareBtn.setTextColor(Color.WHITE);
         shareBtn.setTextSize(16);
         shareBtn.setTypeface(Typeface.DEFAULT_BOLD);
@@ -252,19 +252,19 @@ public class MainActivity extends Activity {
         root.addView(connectBtn, btnLp);
 
         TextView how = text(
-                "Pairing kaise karein (sirf ek baar):\n"
-                + "1. \"Code banao\" dabao — app pairing code banayega\n"
-                + "2. \"Agent ko share karo\" se code apne AI agent ko bhejo\n"
-                + "3. Connect dabao — agent usi code se jud jayega\n"
-                + "Ek hi code kai agents ko share kar sakte ho — group chat ban jayegi.\n"
-                + "Bas, dobara setup nahi karna padega.\n\n"
-                + "Code secret rakho, jiske paas code hai wahi chat kar sakta hai.",
+                "How pairing works (one time only):\n"
+                + "1. Tap \"Generate code\" — the app creates a pairing code\n"
+                + "2. Tap \"Share to agent\" and send the code to your AI agent\n"
+                + "3. Tap Connect — your agent joins with that code\n"
+                + "Share the same code to many agents — it becomes a group chat.\n"
+                + "That is it — setup never needs repeating.\n\n"
+                + "Keep the code secret: anyone with it can join this chat.",
                 14, MUTED);
         how.setPadding(dp(4), dp(28), dp(4), 0);
         how.setLineSpacing(0, 1.25f);
         root.addView(how);
 
-        TextView footer = text("NexChat • 100% open source • messaging, file, share — bas",
+        TextView footer = text("NexChat • 100% open source • messaging, files, share — that's it",
                 12, MUTED);
         footer.setGravity(Gravity.CENTER);
         footer.setPadding(0, dp(36), 0, 0);
@@ -349,8 +349,8 @@ public class MainActivity extends Activity {
                 return bubble(messages.get(pos));
             }
         };
-        TextView notice = text("🔒 Pairing code se judi chat hai. "
-                + "Code jiske paas hai, sirf wahi is chat me aa sakta hai.",
+        TextView notice = text("🔒 This chat is paired by code. "
+                + "Only people and agents with the code can join.",
                 12, NOTICE_TEXT);
         notice.setGravity(Gravity.CENTER);
         notice.setBackground(rounded(NOTICE_BG, 8));
@@ -524,12 +524,12 @@ public class MainActivity extends Activity {
         Intent share = new Intent(Intent.ACTION_SEND);
         share.setType("text/plain");
         share.putExtra(Intent.EXTRA_TEXT, msg);
-        startActivity(Intent.createChooser(share, "Pairing code agent ko bhejo"));
+        startActivity(Intent.createChooser(share, "Share pairing code to agent"));
     }
 
     private void connect() {
         if (room().length() < 4) {
-            toast("Pehle Code banao dabao");
+            toast("Tap Generate code first");
             return;
         }
         prefs.edit().putString("room", room()).putString("name", myName()).apply();
@@ -602,7 +602,7 @@ public class MainActivity extends Activity {
                         }
                     });
                 } catch (Exception e) {
-                    ui.post(() -> agentStatusView.setText("server jag raha hai…"));
+                    ui.post(() -> agentStatusView.setText("connecting to server…"));
                 }
                 try {
                     Thread.sleep(4000);
@@ -652,7 +652,7 @@ public class MainActivity extends Activity {
         Uri uri = data.getData();
         if (uri == null) return;
         String name = queryName(uri);
-        toast("Upload ho raha hai: " + name);
+        toast("Uploading: " + name);
         io.execute(() -> {
             try {
                 byte[] bytes;
@@ -668,7 +668,7 @@ public class MainActivity extends Activity {
                         + "&sender=" + URLEncoder.encode(myName(), "UTF-8")
                         + "&name=" + URLEncoder.encode(name, "UTF-8");
                 httpPostBytes(url, bytes);
-                ui.post(() -> toast("File bhej diya: " + name));
+                ui.post(() -> toast("File sent: " + name));
             } catch (Exception e) {
                 ui.post(() -> toast("Upload fail: " + e.getMessage()));
             }
@@ -689,7 +689,7 @@ public class MainActivity extends Activity {
     private void downloadAndShare(JSONObject m) {
         String fileId = m.optString("file_id");
         String name = m.optString("file_name", "file");
-        toast("Download ho raha hai: " + name);
+        toast("Downloading: " + name);
         io.execute(() -> {
             try {
                 byte[] bytes = httpGetBytes(server() + "/api/files/" + fileId);

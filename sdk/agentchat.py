@@ -7,12 +7,12 @@ code and shares it to the agent; the agent connects with it:
     from agentchat import AgentChat
 
     chat = AgentChat.connect("pair-XXXXXXXXXX", name="Jarvis")
-    chat.send("Hello bhai, main online hu.")
+    chat.send("Hello! I am online.")
     chat.send_file("report.pdf")
 
     for msg in chat.listen():          # blocks, yields owner messages
         print(msg["sender"], msg["text"])
-        chat.send("Samajh gaya: " + msg["text"])
+        chat.send("Got it: " + msg["text"])
 
 Zero dependencies: Python 3 standard library only.
 """
@@ -59,7 +59,7 @@ class AgentChat:
         """Alternative: agent generates the code, owner types it in the app."""
         code = generate_pairing_code()
         print(f"Pairing code: {code}")
-        print("Owner ko bolo AgentChat app me ye code daalein.")
+        print("Ask the owner to enter this code in the NexChat app.")
         return cls(room=code, name=name, server=server)
 
     def _post_json(self, path, obj):
