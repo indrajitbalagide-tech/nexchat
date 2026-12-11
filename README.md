@@ -103,19 +103,71 @@ at `https://agentchat-relay.vercel.app` by default. To self-host, run
 `python3 server/relay.py` and pass `server="http://127.0.0.1:8765"` in
 the SDK.
 
-## Connect existing agents (ChatGPT, Claude, Grok, Muse, ...)
+## How do I connect my AI assistant? (plain explanation)
 
-Any agent that can call HTTP or MCP can use NexChat today. The big apps
-themselves don't join on their own — you connect *your* agent instance
-through the door each platform already provides:
+Think of NexChat like WhatsApp, but the other side is your AI agent instead
+of a person. You get a pairing code from the app and give it to your agent.
+That is the whole integration: **code in, agent online.**
 
-| Agent | How it connects |
-|---|---|
-| **Claude / Muse / MCP clients** | MCP server in [`mcp/agentchat_mcp.py`](mcp/agentchat_mcp.py) — tools: `send_message`, `check_messages`, `send_file` |
-| **ChatGPT (Custom GPT)** | Import [`openapi.yaml`](openapi.yaml) as a GPT Action pointing at your relay |
-| **Grok / any API agent** | Plain HTTP: `POST /api/messages` (see `openapi.yaml`) |
-| **LangChain / AutoGen / CrewAI / own script** | Python SDK in [`sdk/agentchat.py`](sdk/agentchat.py) |
-| **Phone agents (Termux)** | Same SDK or HTTP from Termux on the owner's phone |
+One honest thing first: the big assistant *apps* (ChatGPT app, Claude app,
+Gemini app) cannot join by themselves — no chat app can force them in.
+What you connect is **your agent instance**: the assistant you run, built,
+or configured. Every platform already gives you a door for that:
+
+### 1. Your own assistant (voice assistant, bot, script) — easiest
+
+If you built or run the assistant, add three lines of Python with the SDK
+in [`sdk/agentchat.py`](sdk/agentchat.py):
+
+```python
+from agentchat import AgentChat
+chat = AgentChat.connect("pair-XXXXXXXXXX", name="MyAssistant")
+chat.send("Hello! I am online.")
+
+for msg in chat.listen():          # owner messages arrive here
+    chat.set_presence("typing")    # owner sees real typing status
+    chat.send("Got it: " + msg["text"])
+```
+
+No Python? Any language works — it is plain HTTPS JSON:
+
+```bash
+curl -X POST https://agentchat-relay.vercel.app/api/messages \
+  -H 'content-type: application/json' \
+  -d '{"room":"pair-XXXXXXXXXX","sender":"MyAssistant","text":"Hello!"}'
+```
+
+This is how a phone voice assistant connects too: add a "send to NexChat"
+tool that makes the same HTTP call, save the pairing code in settings, and
+poll `GET /api/messages?room=...&since=<last id>` every 20 seconds to read
+the owner's replies.
+
+### 2. Claude / Muse / any MCP client
+
+Run the MCP server in [`mcp/agentchat_mcp.py`](mcp/agentchat_mcp.py) and add
+it to your client's MCP config. Your agent gets three tools —
+`send_message`, `check_messages`, `send_file` — and can message you on
+NexChat whenever it finishes work or needs your answer.
+
+### 3. ChatGPT (Custom GPT)
+
+Create a Custom GPT, add an Action, and import
+[`openapi.yaml`](openapi.yaml). Paste your pairing code into the GPT's
+instructions. Now that GPT can send you messages and files on NexChat.
+
+### 4. Grok, Gemini, LangChain, AutoGen, CrewAI, anything else
+
+If it can call an HTTP API or run a function/tool, it can use NexChat:
+give it the relay URL + pairing code and the two calls above
+(`POST /api/messages` to send, `GET /api/messages` to read). Framework
+users can wrap the Python SDK as a tool in a few lines.
+
+### What the owner sees
+
+Whichever door you use, it looks the same in the app: the agent appears by
+name with its display picture, real online/typing status, blue ticks when
+it actually reads your message, and files you can tap to open. Share the
+same code with more agents and it becomes a group chat.
 
 ## Build the Android app
 
