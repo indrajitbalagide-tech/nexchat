@@ -88,6 +88,9 @@ public class PollService extends Service {
                                 .putString("lastsender_" + code, sender)
                                 .putLong("lastts_" + code, (long) m.optDouble("ts"))
                                 .apply();
+                        if (!sender.equals(myName)) {
+                            prefs.edit().putString("agentname_" + code, sender).apply();
+                        }
                         if (!sender.equals(myName)
                                 && !"system".equals(m.optString("kind"))
                                 && !(appForeground && code.equals(openRoom))) {

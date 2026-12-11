@@ -634,9 +634,14 @@ public class MainActivity extends Activity {
             LinearLayout col = new LinearLayout(this);
             col.setOrientation(LinearLayout.VERTICAL);
             col.setPadding(dp(12), 0, 0, 0);
+            String agentName = prefs.getString("agentname_" + code, "");
             String lastSender = prefs.getString("lastsender_" + code, "");
-            TextView name = text(lastSender.isEmpty() || lastSender.equals(myName())
-                    ? "Agent chat" : lastSender, 17, TEXT);
+            if (agentName.isEmpty() && !lastSender.isEmpty()
+                    && !lastSender.equals(myName())) {
+                agentName = lastSender;
+            }
+            TextView name = text(agentName.isEmpty() ? "Agent chat" : agentName,
+                    17, TEXT);
             name.setTypeface(Typeface.DEFAULT_BOLD);
             col.addView(name);
             String last = prefs.getString("last_" + code, code);
@@ -947,13 +952,21 @@ public class MainActivity extends Activity {
                     ui.post(() -> {
                         java.util.List<String> others = new java.util.ArrayList<>();
                         for (String n : participants) {
-                            if (!n.equals(myName())) others.add(n);
+                            if (!n.equals(myName()) && !blockedAgents.contains(n)) {
+                                others.add(n);
+                            }
                         }
                         if (others.size() > 1) {
                             agentNameView.setText("Agents group");
                             avatarView.setText("👥");
                             agentStatusView.setText(String.join(", ", others)
                                     + " • online");
+                        } else if (others.size() == 1) {
+                            agentNameView.setText(others.get(0));
+                            avatarView.setText("🤖");
+                            agentStatusView.setText("online");
+                            prefs.edit().putString("agentname_" + room(),
+                                    others.get(0)).apply();
                         } else {
                             agentStatusView.setText("online");
                         }
