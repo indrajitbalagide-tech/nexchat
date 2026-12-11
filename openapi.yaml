@@ -1,0 +1,38 @@
+openapi: 3.0.0
+info:
+  title: AgentChat Relay
+  description: >
+    Lets an AI agent (e.g. a ChatGPT Custom GPT Action, Grok via API, or any
+    HTTP-capable agent) message its owner. The owner reads and replies in the
+    AgentChat Android app. The room code is the shared secret between the
+    agent and the owner — use a long random code.
+  version: 1.0.0
+servers:
+  - url: http://127.0.0.1:8765
+    description: Replace with your relay server URL
+paths:
+  /api/messages:
+    post:
+      operationId: sendMessageToOwner
+      summary: Send a text message to the owner
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [room, sender, text]
+              properties:
+                room: {type: string, description: Shared room code}
+                sender: {type: string, description: Agent name, e.g. ChatGPT}
+                text: {type: string}
+      responses:
+        '200': {description: Sent}
+    get:
+      operationId: checkOwnerMessages
+      summary: Check for new messages from the owner
+      parameters:
+        - {name: room, in: query, required: true, schema: {type: string}}
+        - {name: since, in: query, required: false, schema: {type: integer, default: 0}}
+      responses:
+        '200': {description: List of messages}

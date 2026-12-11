@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+server/data/
+sdk/received_*
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+*.apk
+*.keystore
