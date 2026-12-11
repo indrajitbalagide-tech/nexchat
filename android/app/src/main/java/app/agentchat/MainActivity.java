@@ -647,16 +647,49 @@ public class MainActivity extends Activity {
         }
         card.setOnLongClickListener(v -> {
             new AlertDialog.Builder(this)
-                    .setItems(new String[]{"↩  Reply", "❤️", "👍", "😂", "🙏"},
-                            (d, which) -> {
-                                if (which == 0) {
-                                    startReply(m, sender);
-                                } else {
-                                    react(m, new String[]{"", "❤️", "👍",
-                                            "😂", "🙏"}[which]);
-                                }
-                            }).show();
+                    .setItems(new String[]{"❤️", "👍", "😂", "🙏", "🔥"},
+                            (d, which) -> react(m, new String[]{"❤️", "👍",
+                                    "😂", "🙏", "🔥"}[which])).show();
             return true;
+        });
+        card.setOnTouchListener(new View.OnTouchListener() {
+            float downX, downY;
+            boolean swiping;
+            @Override public boolean onTouch(View v,
+                    android.view.MotionEvent e) {
+                switch (e.getActionMasked()) {
+                    case android.view.MotionEvent.ACTION_DOWN:
+                        downX = e.getRawX();
+                        downY = e.getRawY();
+                        swiping = false;
+                        break;
+                    case android.view.MotionEvent.ACTION_MOVE:
+                        float dx = e.getRawX() - downX;
+                        float dy = e.getRawY() - downY;
+                        if (!swiping && dx > dp(18)
+                                && Math.abs(dx) > Math.abs(dy) * 1.6f) {
+                            swiping = true;
+                            v.getParent().requestDisallowInterceptTouchEvent(true);
+                        }
+                        if (swiping) {
+                            v.setTranslationX(Math.min(dx, dp(90)));
+                            return true;
+                        }
+                        break;
+                    case android.view.MotionEvent.ACTION_UP:
+                    case android.view.MotionEvent.ACTION_CANCEL:
+                        if (swiping) {
+                            boolean trigger = v.getTranslationX() > dp(55);
+                            v.animate().translationX(0).setDuration(180)
+                                    .start();
+                            if (trigger) startReply(m, sender);
+                            swiping = false;
+                            return true;
+                        }
+                        break;
+                }
+                return false;
+            }
         });
         
 
