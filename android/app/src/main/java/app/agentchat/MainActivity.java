@@ -174,6 +174,17 @@ public class MainActivity extends Activity {
         btnLp.topMargin = dp(20);
         root.addView(connectBtn, btnLp);
 
+        TextView how = text(
+                "Pairing kaise karein (sirf ek baar):\n"
+                + "1. Tumhara AI agent ek pairing code banayega\n"
+                + "2. Wo code upar daalo aur Connect dabao\n"
+                + "3. Bas, jud gaye — dobara setup nahi karna padega\n\n"
+                + "Code secret rakho, jiske paas code hai wahi chat kar sakta hai.",
+                14, MUTED);
+        how.setPadding(dp(4), dp(28), dp(4), 0);
+        how.setLineSpacing(0, 1.25f);
+        root.addView(how);
+
         TextView gen = text("Naya code banao", 15, GREEN);
         gen.setGravity(Gravity.CENTER);
         gen.setPadding(0, dp(18), 0, 0);
@@ -236,9 +247,6 @@ public class MainActivity extends Activity {
         nameCol.addView(agentStatusView);
         header.addView(nameCol, new LinearLayout.LayoutParams(0, -2, 1));
 
-        header.addView(headerIcon("📹"));
-        header.addView(headerIcon("📞"));
-        header.addView(headerIcon("⋮"));
         root.addView(header);
 
         // message list
@@ -269,7 +277,6 @@ public class MainActivity extends Activity {
         pill.setBackground(rounded(HEADER, 26));
         pill.setPadding(dp(10), dp(2), dp(10), dp(2));
 
-        pill.addView(text("😊", 22, MUTED));
         msgInput = new EditText(this);
         msgInput.setHint("Message");
         msgInput.setHintTextColor(MUTED);
@@ -283,28 +290,16 @@ public class MainActivity extends Activity {
         attach.setPadding(dp(6), dp(6), dp(4), dp(6));
         attach.setOnClickListener(v -> pickFile());
         pill.addView(attach);
-        TextView camera = text("📷", 20, MUTED);
-        camera.setPadding(dp(4), dp(6), dp(6), dp(6));
-        camera.setOnClickListener(v -> pickFile());
-        pill.addView(camera);
 
         inputRow.addView(pill, new LinearLayout.LayoutParams(0, -2, 1));
 
-        sendBtn = text("🎤", 20, Color.WHITE);
+        sendBtn = text("➤", 20, Color.WHITE);
         sendBtn.setGravity(Gravity.CENTER);
         sendBtn.setBackground(circle(GREEN));
         LinearLayout.LayoutParams sendLp = new LinearLayout.LayoutParams(dp(50), dp(50));
         sendLp.leftMargin = dp(6);
         sendBtn.setOnClickListener(v -> sendText());
         inputRow.addView(sendBtn, sendLp);
-
-        msgInput.addTextChangedListener(new TextWatcher() {
-            @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
-            @Override public void onTextChanged(CharSequence s, int a, int b, int c) {
-                sendBtn.setText(s.toString().trim().isEmpty() ? "🎤" : "➤");
-            }
-            @Override public void afterTextChanged(Editable s) {}
-        });
 
         root.addView(inputRow);
         return root;
