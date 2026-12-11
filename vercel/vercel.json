@@ -1,1 +1,48 @@
-{"rewrites": [{"destination": "/api/relay", "source": "/api/messages"}, {"source": "/api/read", "destination": "/api/relay"}, {"source": "/api/members", "destination": "/api/relay"}, {"source": "/api/avatar", "destination": "/api/relay"}, {"source": "/api/presence", "destination": "/api/relay"}, {"destination": "/api/relay", "source": "/api/files"}, {"destination": "/api/relay", "source": "/api/files/:id"}, {"destination": "/api/relay", "source": "/"}, {"source": "/api/react", "destination": "/api/relay"}, {"source": "/api/edit", "destination": "/api/relay"}]}
+{
+  "rewrites": [
+    {
+      "destination": "/api/relay",
+      "source": "/api/messages"
+    },
+    {
+      "source": "/api/read",
+      "destination": "/api/relay"
+    },
+    {
+      "source": "/api/members",
+      "destination": "/api/relay"
+    },
+    {
+      "source": "/api/avatar",
+      "destination": "/api/relay"
+    },
+    {
+      "source": "/api/presence",
+      "destination": "/api/relay"
+    },
+    {
+      "destination": "/api/relay",
+      "source": "/api/files"
+    },
+    {
+      "destination": "/api/relay",
+      "source": "/api/files/:id"
+    },
+    {
+      "destination": "/api/relay",
+      "source": "/"
+    },
+    {
+      "source": "/api/react",
+      "destination": "/api/relay"
+    },
+    {
+      "source": "/api/edit",
+      "destination": "/api/relay"
+    },
+    {
+      "source": "/api/progress",
+      "destination": "/api/relay"
+    }
+  ]
+}

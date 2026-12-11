@@ -100,7 +100,10 @@ export default async function handler(req, res) {
       const statusRaw = await redis(["HGETALL", `status:${room}`]) || [];
       const statuses = {};
       for (let i = 0; i + 1 < statusRaw.length; i += 2) statuses[statusRaw[i]] = statusRaw[i + 1];
-      return sendJson(res, 200, { messages: rows.map((r) => JSON.parse(r)), reads: readMap, blocked, avatars, presence, reactions, edits, statuses });
+      const progRaw = await redis(["HGETALL", `progress:${room}`]) || [];
+      const progress = {};
+      for (let i = 0; i + 1 < progRaw.length; i += 2) progress[progRaw[i]] = progRaw[i + 1];
+      return sendJson(res, 200, { messages: rows.map((r) => JSON.parse(r)), reads: readMap, blocked, avatars, presence, reactions, edits, statuses, progress });
     }
 
     if (req.method === "POST" && path === "/api/react") {
@@ -138,6 +141,20 @@ export default async function handler(req, res) {
         await redis(["HSET", `edits:${room}`, String(id),
                      String(body.text || "").slice(0, 4000)]);
       }
+      return sendJson(res, 200, { ok: true });
+    }
+
+    if (req.method === "POST" && path === "/api/progress") {
+      const chunks = [];
+      for await (const chunk of req) chunks.push(chunk);
+      const body = JSON.parse(Buffer.concat(chunks).toString() || "{}");
+      const room = String(body.room || "").trim();
+      const sender = String(body.sender || "").trim();
+      if (room.length < 4 || !sender) return sendJson(res, 400, { error: "room and sender required" });
+      const percent = Math.max(0, Math.min(100, Number(body.percent || 0)));
+      const label = String(body.label || "").slice(0, 120);
+      await redis(["HSET", `progress:${room}`, sender,
+        JSON.stringify({ percent, label, ts: Date.now() / 1000 })]);
       return sendJson(res, 200, { ok: true });
     }
 

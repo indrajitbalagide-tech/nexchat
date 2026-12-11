@@ -83,6 +83,13 @@ class AgentChat:
             body["buttons"] = [str(b)[:40] for b in buttons[:4]]
         return self._post_json("/api/messages", body)
 
+    def set_progress(self, percent, label=""):
+        """Show a progress bar in the owner's chat (0-100; 100 hides it)."""
+        return self._post_json("/api/progress", {
+            "room": self.room, "sender": self.name,
+            "percent": max(0, min(100, int(percent))),
+            "label": str(label)[:120]})
+
     def set_status(self, status):
         """Set agent status text shown under the name, e.g. "Working on it"."""
         return self._post_json("/api/presence", {

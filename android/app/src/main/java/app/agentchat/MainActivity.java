@@ -122,6 +122,11 @@ public class MainActivity extends Activity {
     private final java.util.Map<String, String> edits = new java.util.HashMap<>();
     private final java.util.Map<String, String> statuses = new java.util.HashMap<>();
     private LinearLayout typingBar;
+    private LinearLayout progressWrap;
+    private TextView progressLabel;
+    private View progressFill;
+    private final java.util.Map<String, String> progressMap = new java.util.HashMap<>();
+    private final java.util.Map<String, String> linkCache = new java.util.HashMap<>();
     private LinearLayout chatRoot;
     private LinearLayout callView;
     private TextView callTimer, callStatus, callAvatar;
@@ -532,6 +537,22 @@ public class MainActivity extends Activity {
         typingBar.addView(dots);
         root.addView(typingBar);
 
+        progressWrap = new LinearLayout(this);
+        progressWrap.setOrientation(LinearLayout.VERTICAL);
+        progressWrap.setPadding(dp(16), dp(4), dp(16), dp(6));
+        progressWrap.setVisibility(View.GONE);
+        progressLabel = text("", 12, MUTED);
+        progressWrap.addView(progressLabel);
+        FrameLayout track = new FrameLayout(this);
+        track.setBackground(rounded(HEADER, 4));
+        progressFill = new View(this);
+        progressFill.setBackground(rounded(GREEN, 4));
+        track.addView(progressFill, new FrameLayout.LayoutParams(0, dp(6)));
+        LinearLayout.LayoutParams trackLp = new LinearLayout.LayoutParams(-1, dp(6));
+        trackLp.topMargin = dp(3);
+        progressWrap.addView(track, trackLp);
+        root.addView(progressWrap);
+
         replyBar = new LinearLayout(this);
         replyBar.setOrientation(LinearLayout.HORIZONTAL);
         replyBar.setGravity(Gravity.CENTER_VERTICAL);
@@ -845,6 +866,7 @@ public class MainActivity extends Activity {
                     deleted ? MUTED : TEXT);
             if (deleted) body.setTypeface(null, Typeface.ITALIC);
             card.addView(body);
+            if (!deleted) addLinkPreview(card, shown);
             card.setOnClickListener(v -> {
                 long now = System.currentTimeMillis();
                 if (lastTapId == m.optLong("id") && now - lastTapTime < 350) {
@@ -1981,6 +2003,14 @@ public class MainActivity extends Activity {
                             statuses.put(k, statusObj.optString(k));
                         }
                     }
+                    JSONObject progObj = res.optJSONObject("progress");
+                    if (progObj != null) {
+                        java.util.Iterator<String> pkeys2 = progObj.keys();
+                        while (pkeys2.hasNext()) {
+                            String k = pkeys2.next();
+                            progressMap.put(k, progObj.optString(k));
+                        }
+                    }
                     JSONObject presenceObj = res.optJSONObject("presence");
                     if (presenceObj != null) {
                         java.util.Iterator<String> pkeys = presenceObj.keys();
@@ -2080,6 +2110,7 @@ public class MainActivity extends Activity {
                                     status.startsWith("typing")
                                             ? View.VISIBLE : View.GONE);
                         }
+                        updateProgress(others);
                         if (others.size() == 1) {
                             String agentStatus = statuses.get(others.get(0));
                             if (agentStatus != null
@@ -2305,5 +2336,95 @@ public class MainActivity extends Activity {
     protected void onDestroy() {
         connected = false;
         super.onDestroy();
+    }
+
+    private void updateProgress(java.util.List<String> others) {
+        if (progressWrap == null) return;
+        String best = null;
+        for (String n : others) {
+            String v = progressMap.get(n);
+            if (v != null && !v.isEmpty()) best = v;
+        }
+        if (best == null) { progressWrap.setVisibility(View.GONE); return; }
+        try {
+            JSONObject o = new JSONObject(best);
+            int percent = o.optInt("percent", 0);
+            String label = o.optString("label");
+            double ts = o.optDouble("ts", 0);
+            long age = System.currentTimeMillis() / 1000 - (long) ts;
+            if (age > 180 || percent >= 100) {
+                progressWrap.setVisibility(View.GONE);
+                return;
+            }
+            progressWrap.setVisibility(View.VISIBLE);
+            progressLabel.setText((label.isEmpty() ? "Kaam chal raha hai" : label)
+                    + "  " + percent + "%");
+            progressWrap.post(() -> {
+                int w = progressWrap.getWidth() - dp(32);
+                FrameLayout.LayoutParams lp =
+                        (FrameLayout.LayoutParams) progressFill.getLayoutParams();
+                lp.width = Math.max(dp(6), w * percent / 100);
+                progressFill.setLayoutParams(lp);
+            });
+        } catch (Exception e) {
+            progressWrap.setVisibility(View.GONE);
+        }
+    }
+
+    private void addLinkPreview(LinearLayout card, String shown) {
+        java.util.regex.Matcher mt = java.util.regex.Pattern
+                .compile("https?://[^\\s]+").matcher(shown);
+        if (!mt.find()) return;
+        String url = mt.group();
+        String cached = linkCache.get(url);
+        if (cached == null) {
+            linkCache.put(url, "");
+            io.execute(() -> {
+                try {
+                    HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+                    c.setConnectTimeout(6000);
+                    c.setReadTimeout(6000);
+                    c.setRequestProperty("User-Agent", "Mozilla/5.0");
+                    java.io.BufferedReader br = new java.io.BufferedReader(
+                            new java.io.InputStreamReader(c.getInputStream()));
+                    StringBuilder sb = new StringBuilder();
+                    String line;
+                    while ((line = br.readLine()) != null && sb.length() < 60000) {
+                        sb.append(line);
+                    }
+                    String html = sb.toString();
+                    String title = "";
+                    java.util.regex.Matcher tm = java.util.regex.Pattern
+                            .compile("(?is)<meta[^>]+property=\"og:title\"[^>]+content=\"([^\"]+)\"")
+                            .matcher(html);
+                    if (tm.find()) title = tm.group(1);
+                    if (title.isEmpty()) {
+                        tm = java.util.regex.Pattern
+                                .compile("(?is)<title[^>]*>([^<]+)</title>").matcher(html);
+                        if (tm.find()) title = tm.group(1).trim();
+                    }
+                    linkCache.put(url, title);
+                    if (!title.isEmpty()) ui.post(() -> adapter.notifyDataSetChanged());
+                } catch (Exception ignored) {}
+            });
+            return;
+        }
+        if (cached.isEmpty()) return;
+        LinearLayout lp2 = new LinearLayout(this);
+        lp2.setOrientation(LinearLayout.VERTICAL);
+        lp2.setBackground(rounded(HEADER, 8));
+        lp2.setPadding(dp(10), dp(8), dp(10), dp(8));
+        TextView t = text(cached, 14, TEXT);
+        t.setTypeface(Typeface.DEFAULT_BOLD);
+        lp2.addView(t);
+        lp2.addView(text(url, 12, GREEN));
+        LinearLayout.LayoutParams lpLp = new LinearLayout.LayoutParams(dp(240), -2);
+        lpLp.topMargin = dp(6);
+        lp2.setOnClickListener(v -> {
+            try {
+                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+            } catch (Exception ignored) {}
+        });
+        card.addView(lp2, lpLp);
     }
 }
