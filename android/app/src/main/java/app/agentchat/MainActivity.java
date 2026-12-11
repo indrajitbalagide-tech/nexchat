@@ -1027,6 +1027,18 @@ public class MainActivity extends Activity {
         prefs.edit().putString("room", room()).putString("name", myName()).apply();
         saveChat(room());
         PollService.openRoom = room();
+        String savedName = "";
+        JSONArray allChats = loadChats();
+        for (int i = 0; i < allChats.length(); i++) {
+            if (room().equals(allChats.optJSONObject(i).optString("code"))) {
+                savedName = allChats.optJSONObject(i).optString("name");
+            }
+        }
+        agentNameView.setText(savedName.isEmpty() ? "Agent" : savedName);
+        avatarView.setText("🤖");
+        avatarView.setBackground(gradient(Color.parseColor("#00A884"),
+                Color.parseColor("#128C7E"), 21));
+        agentStatusView.setText("connecting…");
         connected = true;
         sinceId = 0;
         participants.clear();
