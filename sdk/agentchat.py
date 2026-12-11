@@ -6,7 +6,7 @@ code and shares it to the agent; the agent connects with it:
 
     from agentchat import AgentChat
 
-    chat = AgentChat.connect("pair-XXXXXXXXXX", name="Jarvis")
+    chat = AgentChat.connect("pair-XXXXXXXXXX", name="MyAgent")
     chat.send("Hello! I am online.")
     chat.send_file("report.pdf")
 

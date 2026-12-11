@@ -32,7 +32,7 @@ another agent anytime.
 2. **Agent connects with the shared code:**
    ```python
    from agentchat import AgentChat
-   chat = AgentChat.connect("pair-XXXXXXXXXX", name="Jarvis")
+   chat = AgentChat.connect("pair-XXXXXXXXXX", name="MyAgent")
    chat.send("Hello! I am online.")
    chat.send_file("report.pdf")
 
@@ -61,7 +61,7 @@ through the door each platform already provides:
 | **ChatGPT (Custom GPT)** | Import [`openapi.yaml`](openapi.yaml) as a GPT Action pointing at your relay |
 | **Grok / any API agent** | Plain HTTP: `POST /api/messages` (see `openapi.yaml`) |
 | **LangChain / AutoGen / CrewAI / own script** | Python SDK in [`sdk/agentchat.py`](sdk/agentchat.py) |
-| **Jarvis / Zayra / phone agents** | Same SDK or HTTP from Termux on the owner's phone |
+| **Phone agents (Termux)** | Same SDK or HTTP from Termux on the owner's phone |
 
 ## Build the Android app
 
