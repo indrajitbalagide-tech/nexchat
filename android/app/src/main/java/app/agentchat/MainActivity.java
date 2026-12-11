@@ -782,35 +782,53 @@ public class MainActivity extends Activity {
     }
 
     private void downloadUpdate(String url, String tag) {
-        DownloadManager dm = (DownloadManager) getSystemService(Context.DOWNLOAD_SERVICE);
-        DownloadManager.Request req = new DownloadManager.Request(Uri.parse(url));
-        req.setTitle("NexChat v" + tag);
-        req.setNotificationVisibility(
-                DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
-        req.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS,
-                "NexChat-v" + tag + ".apk");
-        long downloadId = dm.enqueue(req);
-        toast("Downloading update…");
-        BroadcastReceiver receiver = new BroadcastReceiver() {
-            @Override
-            public void onReceive(Context context, Intent intent) {
-                long id = intent.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1);
-                if (id != downloadId) return;
-                unregisterReceiver(this);
-                Uri uri = dm.getUriForDownloadedFile(downloadId);
-                if (uri == null) {
-                    toast("Download failed — try again");
-                    return;
+        if (!getPackageManager().canRequestPackageInstalls()) {
+            toast("Allow NexChat to install updates, then tap Update again");
+            Intent settings = new Intent(
+                    android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                    Uri.parse("package:" + getPackageName()));
+            startActivity(settings);
+            return;
+        }
+        android.app.ProgressDialog progress = new android.app.ProgressDialog(this);
+        progress.setMessage("Downloading NexChat v" + tag + "…");
+        progress.setCancelable(false);
+        progress.show();
+        io.execute(() -> {
+            try {
+                java.io.File dir = new java.io.File(getExternalFilesDir(null), "updates");
+                dir.mkdirs();
+                String fileName = "NexChat-v" + tag + ".apk";
+                java.io.File out = new java.io.File(dir, fileName);
+                HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+                c.setInstanceFollowRedirects(true);
+                c.setConnectTimeout(15000);
+                c.setReadTimeout(60000);
+                try (InputStream in = c.getInputStream();
+                     java.io.FileOutputStream fos = new java.io.FileOutputStream(out)) {
+                    byte[] buf = new byte[16384];
+                    int n;
+                    while ((n = in.read(buf)) > 0) fos.write(buf, 0, n);
+                } finally {
+                    c.disconnect();
                 }
-                Intent install = new Intent(Intent.ACTION_VIEW);
-                install.setDataAndType(uri, "application/vnd.android.package-archive");
-                install.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
-                        | Intent.FLAG_ACTIVITY_NEW_TASK);
-                startActivity(install);
+                ui.post(() -> {
+                    progress.dismiss();
+                    Uri uri = Uri.parse("content://app.agentchat.files/" + fileName);
+                    Intent install = new Intent(Intent.ACTION_VIEW);
+                    install.setDataAndType(uri,
+                            "application/vnd.android.package-archive");
+                    install.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                            | Intent.FLAG_ACTIVITY_NEW_TASK);
+                    startActivity(install);
+                });
+            } catch (Exception e) {
+                ui.post(() -> {
+                    progress.dismiss();
+                    toast("Update download failed: " + e.getMessage());
+                });
             }
-        };
-        registerReceiver(receiver,
-                new IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE));
+        });
     }
 
     // ---------- logic ----------
