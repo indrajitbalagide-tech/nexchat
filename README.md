@@ -14,17 +14,20 @@ agent. Only three things: **messaging, file upload, share.** Nothing else.
                     files                            files
 ```
 
-**One-time pairing code, no login anywhere.** The agent generates a pairing
-code, the owner types it in the app, and they are connected. The code is the
-shared secret between that agent and its owner — like a phone number only
-the two of them know.
+**One-time pairing code, no login anywhere.** The owner app generates a
+pairing code and shares it to the agent; the agent connects with that code
+and they are chatting. The code is the shared secret between that agent and
+its owner — like a phone number only the two of them know.
 
 ## Quick start (5 minutes, even on one phone)
 
-1. **Agent generates a pairing code:**
+1. **Owner installs the app**, taps **Code banao** (generate code), then
+   **Agent ko share karo** — the share sheet sends the pairing code plus
+   connection instructions to the agent. Then taps **Connect**.
+2. **Agent connects with the shared code:**
    ```python
    from agentchat import AgentChat
-   chat = AgentChat.pair(name="Jarvis")   # prints: Pairing code: pair-XXXXXXXXXX
+   chat = AgentChat.connect("pair-XXXXXXXXXX", name="Jarvis")
    chat.send("Hello bhai, main online hu.")
    chat.send_file("report.pdf")
 
@@ -32,9 +35,8 @@ the two of them know.
        print(msg["sender"], msg["text"])
        chat.send("Samajh gaya: " + msg["text"])
    ```
-2. **Owner installs the app**, types the pairing code, taps **Connect**.
-   Done — no server settings, no login, no signup.
 3. Chat. Files both ways; tap a received file to download + share.
+   No server settings, no login, no signup — setup happens once.
 
 Self-hosting the relay instead of the default public one:
 `python3 server/relay.py` (any computer, VPS, or Termux on the phone), then

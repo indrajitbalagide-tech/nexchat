@@ -152,16 +152,43 @@ public class MainActivity extends Activity {
         title.setTypeface(Typeface.DEFAULT_BOLD);
         root.addView(title);
 
-        TextView sub = text("Apne AI agent se chat karo.\nPairing code daalo, bas — login kuch nahi.",
+        TextView sub = text("Apne AI agent se chat karo.\nApp code banayega, tum agent ko share karna — login kuch nahi.",
                 15, MUTED);
         sub.setGravity(Gravity.CENTER);
         sub.setPadding(0, dp(8), 0, dp(32));
         root.addView(sub);
 
-        roomInput = connectField("Pairing code (agent ne diya hua)");
+        roomInput = connectField("Pairing code");
         nameInput = connectField("Tumhara naam");
         root.addView(roomInput);
         root.addView(nameInput);
+
+        LinearLayout codeRow = new LinearLayout(this);
+        codeRow.setOrientation(LinearLayout.HORIZONTAL);
+        Button genBtn = new Button(this);
+        genBtn.setText("Code banao");
+        genBtn.setTextColor(Color.WHITE);
+        genBtn.setTextSize(16);
+        genBtn.setTypeface(Typeface.DEFAULT_BOLD);
+        genBtn.setBackground(rounded(Color.parseColor("#128C7E"), 24));
+        genBtn.setOnClickListener(v -> {
+            roomInput.setText(randomCode());
+            toast("Code ban gaya — ab Share karke agent ko bhejo");
+        });
+        Button shareBtn = new Button(this);
+        shareBtn.setText("Agent ko share karo");
+        shareBtn.setTextColor(Color.WHITE);
+        shareBtn.setTextSize(16);
+        shareBtn.setTypeface(Typeface.DEFAULT_BOLD);
+        shareBtn.setBackground(rounded(Color.parseColor("#128C7E"), 24));
+        shareBtn.setOnClickListener(v -> shareCode());
+        LinearLayout.LayoutParams half = new LinearLayout.LayoutParams(0, dp(50), 1);
+        half.rightMargin = dp(6);
+        codeRow.addView(genBtn, half);
+        LinearLayout.LayoutParams half2 = new LinearLayout.LayoutParams(0, dp(50), 1);
+        half2.leftMargin = dp(6);
+        codeRow.addView(shareBtn, half2);
+        root.addView(codeRow);
 
         Button connectBtn = new Button(this);
         connectBtn.setText("Connect");
@@ -176,20 +203,16 @@ public class MainActivity extends Activity {
 
         TextView how = text(
                 "Pairing kaise karein (sirf ek baar):\n"
-                + "1. Tumhara AI agent ek pairing code banayega\n"
-                + "2. Wo code upar daalo aur Connect dabao\n"
-                + "3. Bas, jud gaye — dobara setup nahi karna padega\n\n"
+                + "1. \"Code banao\" dabao — app pairing code banayega\n"
+                + "2. \"Agent ko share karo\" se code apne AI agent ko bhejo\n"
+                + "3. Connect dabao — agent usi code se jud jayega\n"
+                + "Bas, dobara setup nahi karna padega.\n\n"
                 + "Code secret rakho, jiske paas code hai wahi chat kar sakta hai.",
                 14, MUTED);
         how.setPadding(dp(4), dp(28), dp(4), 0);
         how.setLineSpacing(0, 1.25f);
         root.addView(how);
 
-        TextView gen = text("Naya code banao", 15, GREEN);
-        gen.setGravity(Gravity.CENTER);
-        gen.setPadding(0, dp(18), 0, 0);
-        gen.setOnClickListener(v -> roomInput.setText(randomCode()));
-        root.addView(gen);
         return root;
     }
 
@@ -385,9 +408,29 @@ public class MainActivity extends Activity {
         return n.isEmpty() ? "Owner" : n;
     }
 
+    private void shareCode() {
+        String code = room();
+        if (code.length() < 4) {
+            code = randomCode();
+            roomInput.setText(code);
+        }
+        String msg = "Chat with me on AgentChat.\n"
+                + "Pairing code: " + code + "\n\n"
+                + "Agent, connect with this code:\n"
+                + "Python SDK: AgentChat(room=\"" + code + "\", name=\"YourName\")\n"
+                + "MCP server: set AGENTCHAT_ROOM=" + code + "\n"
+                + "HTTP API: POST https://agentchat-relay.vercel.app/api/messages "
+                + "with {\"room\": \"" + code + "\", \"sender\": \"YourName\", \"text\": \"hello\"}\n"
+                + "Docs: https://github.com/indrajitbalagide-tech/agentchat";
+        Intent share = new Intent(Intent.ACTION_SEND);
+        share.setType("text/plain");
+        share.putExtra(Intent.EXTRA_TEXT, msg);
+        startActivity(Intent.createChooser(share, "Pairing code agent ko bhejo"));
+    }
+
     private void connect() {
         if (room().length() < 4) {
-            toast("Pairing code daalo (agent ne diya hoga)");
+            toast("Pehle Code banao dabao");
             return;
         }
         prefs.edit().putString("room", room()).putString("name", myName()).apply();

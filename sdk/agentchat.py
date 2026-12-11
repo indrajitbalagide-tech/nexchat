@@ -1,12 +1,12 @@
 """
 AgentChat Python SDK — give any AI agent a chat line to its owner.
 
-One-time pairing code, no login anywhere:
+One-time pairing code, no login anywhere. The owner app generates the
+code and shares it to the agent; the agent connects with it:
 
     from agentchat import AgentChat
 
-    chat = AgentChat.pair(name="Jarvis")   # prints a pairing code
-    # Owner types that code in the AgentChat app. Connected.
+    chat = AgentChat.connect("pair-XXXXXXXXXX", name="Jarvis")
     chat.send("Hello bhai, main online hu.")
     chat.send_file("report.pdf")
 
@@ -41,9 +41,13 @@ class AgentChat:
         self._since = 0
 
     @classmethod
+    def connect(cls, code, name, server=DEFAULT_SERVER):
+        """Connect with the pairing code the owner app generated and shared."""
+        return cls(room=code.strip(), name=name, server=server)
+
+    @classmethod
     def pair(cls, name, server=DEFAULT_SERVER):
-        """Generate a one-time pairing code and connect with it.
-        Tell the owner the code; they type it in the AgentChat app. Done."""
+        """Alternative: agent generates the code, owner types it in the app."""
         code = generate_pairing_code()
         print(f"Pairing code: {code}")
         print("Owner ko bolo AgentChat app me ye code daalein.")
