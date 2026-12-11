@@ -83,6 +83,12 @@ class AgentChat:
             body["buttons"] = [str(b)[:40] for b in buttons[:4]]
         return self._post_json("/api/messages", body)
 
+    def set_status(self, status):
+        """Set agent status text shown under the name, e.g. "Working on it"."""
+        return self._post_json("/api/presence", {
+            "room": self.room, "sender": self.name,
+            "state": "online", "status": str(status)[:80]})
+
     def react(self, message, reaction):
         """React to a message with an emoji, e.g. chat.react(msg, "❤️")."""
         return self._post_json("/api/react", {

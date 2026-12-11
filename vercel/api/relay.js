@@ -94,7 +94,13 @@ export default async function handler(req, res) {
       const reactRaw = await redis(["HGETALL", `reactions:${room}`]) || [];
       const reactions = {};
       for (let i = 0; i + 1 < reactRaw.length; i += 2) reactions[reactRaw[i]] = reactRaw[i + 1];
-      return sendJson(res, 200, { messages: rows.map((r) => JSON.parse(r)), reads: readMap, blocked, avatars, presence, reactions });
+      const editsRaw = await redis(["HGETALL", `edits:${room}`]) || [];
+      const edits = {};
+      for (let i = 0; i + 1 < editsRaw.length; i += 2) edits[editsRaw[i]] = editsRaw[i + 1];
+      const statusRaw = await redis(["HGETALL", `status:${room}`]) || [];
+      const statuses = {};
+      for (let i = 0; i + 1 < statusRaw.length; i += 2) statuses[statusRaw[i]] = statusRaw[i + 1];
+      return sendJson(res, 200, { messages: rows.map((r) => JSON.parse(r)), reads: readMap, blocked, avatars, presence, reactions, edits, statuses });
     }
 
     if (req.method === "POST" && path === "/api/react") {
@@ -112,6 +118,25 @@ export default async function handler(req, res) {
         await redis(["HSET", `reactions:${room}`, `${id}:${sender}`, reaction]);
       } else {
         await redis(["HDEL", `reactions:${room}`, `${id}:${sender}`]);
+      }
+      return sendJson(res, 200, { ok: true });
+    }
+
+    if (req.method === "POST" && path === "/api/edit") {
+      const chunks = [];
+      for await (const chunk of req) chunks.push(chunk);
+      const body = JSON.parse(Buffer.concat(chunks).toString() || "{}");
+      const room = String(body.room || "").trim();
+      const sender = String(body.sender || "").trim();
+      const id = Number(body.id || 0);
+      if (room.length < 4 || !sender || !id) {
+        return sendJson(res, 400, { error: "room, sender, id required" });
+      }
+      if (body.deleted) {
+        await redis(["HSET", `edits:${room}`, String(id), "\u0000deleted"]);
+      } else {
+        await redis(["HSET", `edits:${room}`, String(id),
+                     String(body.text || "").slice(0, 4000)]);
       }
       return sendJson(res, 200, { ok: true });
     }
@@ -172,6 +197,10 @@ export default async function handler(req, res) {
       if (room.length < 4 || !sender) return sendJson(res, 400, { error: "room and sender required" });
       await redis(["HSET", `presence:${room}`, sender,
                    `${state}:${Math.floor(Date.now() / 1000)}`]);
+      if (body.status !== undefined) {
+        await redis(["HSET", `status:${room}`, sender,
+                     String(body.status || "").slice(0, 80)]);
+      }
       return sendJson(res, 200, { ok: true });
     }
 

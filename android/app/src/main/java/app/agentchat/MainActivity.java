@@ -119,6 +119,10 @@ public class MainActivity extends Activity {
     private TextView micBtn;
     private long lastTapTime;
     private long lastTapId;
+    private final java.util.Map<String, String> edits = new java.util.HashMap<>();
+    private final java.util.Map<String, String> statuses = new java.util.HashMap<>();
+    private LinearLayout typingBar;
+    private LinearLayout chatRoot;
     private SharedPreferences prefs;
     private long sinceId = 0;
     private boolean connected = false;
@@ -205,7 +209,13 @@ public class MainActivity extends Activity {
         int size = dp(120);
         Bitmap bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
         Canvas c = new Canvas(bmp);
-        c.drawColor(BG);
+        int[] wallColors = {BG, Color.parseColor("#0E2A23"),
+                Color.parseColor("#1B1035"), Color.parseColor("#2A1608"),
+                Color.parseColor("#0A1F33")};
+        int wall = prefs == null ? 0
+                : prefs.getInt("wallpaper", 0) % wallColors.length;
+        c.drawColor(prefs != null && prefs.getBoolean("light_theme", false)
+                && wall == 0 ? BG : wallColors[wall]);
         Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         paint.setColor(Color.parseColor("#16262F"));
         paint.setStyle(Paint.Style.STROKE);
@@ -370,6 +380,7 @@ public class MainActivity extends Activity {
 
     private LinearLayout buildChatView() {
         LinearLayout root = new LinearLayout(this);
+        chatRoot = root;
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackground(chatPattern());
 
@@ -411,6 +422,14 @@ public class MainActivity extends Activity {
         nameCol.addView(agentStatusView);
         nameCol.setOnClickListener(v -> showParticipants());
         header.addView(nameCol, new LinearLayout.LayoutParams(0, -2, 1));
+        TextView wallBtn = text("🎨", 16, MUTED);
+        wallBtn.setPadding(dp(8), dp(6), dp(2), dp(6));
+        wallBtn.setOnClickListener(v -> cycleWallpaper());
+        header.addView(wallBtn);
+        TextView starBtn = text("⭐", 15, MUTED);
+        starBtn.setPadding(dp(8), dp(6), dp(2), dp(6));
+        starBtn.setOnClickListener(v -> showStarred());
+        header.addView(starBtn);
         TextView searchBtn = text("🔍", 17, MUTED);
         searchBtn.setPadding(dp(8), dp(6), dp(2), dp(6));
         searchBtn.setOnClickListener(v -> searchInChat());
@@ -468,6 +487,37 @@ public class MainActivity extends Activity {
         listView.addHeaderView(noticeWrap);
         listView.setAdapter(adapter);
         root.addView(listView, new LinearLayout.LayoutParams(-1, 0, 1));
+
+        typingBar = new LinearLayout(this);
+        typingBar.setOrientation(LinearLayout.HORIZONTAL);
+        typingBar.setGravity(Gravity.CENTER_VERTICAL);
+        typingBar.setPadding(dp(16), dp(4), dp(16), dp(4));
+        typingBar.setVisibility(View.GONE);
+        LinearLayout dots = new LinearLayout(this);
+        dots.setOrientation(LinearLayout.HORIZONTAL);
+        dots.setBackground(bubbleShape(BUBBLE_IN, false));
+        dots.setPadding(dp(12), dp(10), dp(12), dp(10));
+        for (int i = 0; i < 3; i++) {
+            TextView dot = text("●", 9, MUTED);
+            dot.setPadding(dp(2), 0, dp(2), 0);
+            dots.addView(dot);
+            dot.animate().translationY(-dp(5)).setDuration(320)
+                    .setStartDelay(i * 140L)
+                    .setInterpolator(new android.view.animation
+                            .AccelerateDecelerateInterpolator())
+                    .withEndAction(new Runnable() {
+                        @Override public void run() {
+                            dot.animate().translationY(0).setDuration(320)
+                                    .withEndAction(() -> dot.animate()
+                                            .translationY(-dp(5))
+                                            .setDuration(320)
+                                            .withEndAction(this).start())
+                                    .start();
+                        }
+                    }).start();
+        }
+        typingBar.addView(dots);
+        root.addView(typingBar);
 
         replyBar = new LinearLayout(this);
         replyBar.setOrientation(LinearLayout.HORIZONTAL);
@@ -646,10 +696,28 @@ public class MainActivity extends Activity {
             card.addView(quote, qLp);
         }
         card.setOnLongClickListener(v -> {
+            java.util.List<String> items = new java.util.ArrayList<>(
+                    java.util.Arrays.asList("❤️", "👍", "😂", "🙏", "🔥",
+                            "⭐ Star", "↪ Forward"));
+            if (mine) {
+                items.add("✏️ Edit");
+                items.add("🗑 Delete");
+            }
             new AlertDialog.Builder(this)
-                    .setItems(new String[]{"❤️", "👍", "😂", "🙏", "🔥"},
-                            (d, which) -> react(m, new String[]{"❤️", "👍",
-                                    "😂", "🙏", "🔥"}[which])).show();
+                    .setItems(items.toArray(new String[0]), (d, which) -> {
+                        String pick = items.get(which);
+                        if (which < 5) {
+                            react(m, pick);
+                        } else if (pick.contains("Star")) {
+                            toggleStar(m);
+                        } else if (pick.contains("Forward")) {
+                            forwardMessage(m);
+                        } else if (pick.contains("Edit")) {
+                            editMessage(m);
+                        } else if (pick.contains("Delete")) {
+                            deleteMessage(m);
+                        }
+                    }).show();
             return true;
         });
         card.setOnTouchListener(new View.OnTouchListener() {
@@ -753,7 +821,16 @@ public class MainActivity extends Activity {
             card.addView(fileRow);
             card.setOnClickListener(v -> downloadAndShare(m));
         } else {
-            TextView body = text(m.optString("text"), 16, TEXT);
+            String shown = edits.containsKey(String.valueOf(m.optLong("id")))
+                    ? edits.get(String.valueOf(m.optLong("id")))
+                    : m.optString("text");
+            boolean deleted = "\u0000deleted".equals(shown);
+            TextView body = text(deleted ? "🚫 This message was deleted"
+                    : shown + (edits.containsKey(
+                            String.valueOf(m.optLong("id")))
+                            ? "  (edited)" : ""), 16,
+                    deleted ? MUTED : TEXT);
+            if (deleted) body.setTypeface(null, Typeface.ITALIC);
             card.addView(body);
             card.setOnClickListener(v -> {
                 long now = System.currentTimeMillis();
@@ -822,7 +899,10 @@ public class MainActivity extends Activity {
             }
         }
         String ticks = pending ? "  🕐" : "  ✓✓";
-        TextView meta = text(mine ? time + ticks : time,
+        boolean starred = prefs.getBoolean(
+                "star_" + room() + "_" + m.optLong("id"), false);
+        TextView meta = text((starred ? "⭐ " : "")
+                + (mine ? time + ticks : time),
                 11, read ? TICK : MUTED);
         meta.setGravity(Gravity.END);
         card.addView(meta);
@@ -852,6 +932,111 @@ public class MainActivity extends Activity {
                         .put("sender", myName()).put("id", m.optLong("id"))
                         .put("reaction", reaction);
                 httpPostJson(server() + "/api/react", body.toString());
+            } catch (Exception ignored) {}
+        });
+    }
+
+    private void cycleWallpaper() {
+        int next = (prefs.getInt("wallpaper", 0) + 1) % 5;
+        prefs.edit().putInt("wallpaper", next).apply();
+        if (chatRoot != null) chatRoot.setBackground(chatPattern());
+        toast("Wallpaper badal gaya");
+    }
+
+    private void toggleStar(JSONObject m) {
+        String key = "star_" + room() + "_" + m.optLong("id");
+        boolean now = !prefs.getBoolean(key, false);
+        prefs.edit().putBoolean(key, now).apply();
+        toast(now ? "⭐ Starred" : "Star hataya");
+        adapter.notifyDataSetChanged();
+    }
+
+    private void showStarred() {
+        StringBuilder sb = new StringBuilder();
+        for (JSONObject m : messages) {
+            if (prefs.getBoolean("star_" + room() + "_" + m.optLong("id"),
+                    false)) {
+                sb.append("⭐ ").append(m.optString("sender")).append(": ")
+                        .append("file".equals(m.optString("kind"))
+                                ? m.optString("file_name")
+                                : m.optString("text")).append("\n\n");
+            }
+        }
+        new AlertDialog.Builder(this).setTitle("Starred messages")
+                .setMessage(sb.length() == 0
+                        ? "Koi starred message nahi hai" : sb.toString())
+                .setPositiveButton("OK", null).show();
+    }
+
+    private void forwardMessage(JSONObject m) {
+        JSONArray chats = loadChats();
+        java.util.List<String> names = new java.util.ArrayList<>();
+        java.util.List<String> codes = new java.util.ArrayList<>();
+        for (int i = 0; i < chats.length(); i++) {
+            String code = chats.optJSONObject(i).optString("code");
+            if (code.equals(room())) continue;
+            codes.add(code);
+            String n = chats.optJSONObject(i).optString("name");
+            names.add(n.isEmpty() ? code : n);
+        }
+        if (codes.isEmpty()) {
+            toast("Dusri chat nahi hai");
+            return;
+        }
+        new AlertDialog.Builder(this).setTitle("Forward to")
+                .setItems(names.toArray(new String[0]), (d, which) -> {
+                    String target = codes.get(which);
+                    io.execute(() -> {
+                        try {
+                            JSONObject body = new JSONObject()
+                                    .put("room", target)
+                                    .put("sender", myName())
+                                    .put("text", "↪ Forwarded: "
+                                            + m.optString("text"));
+                            httpPostJson(server() + "/api/messages",
+                                    body.toString());
+                            ui.post(() -> toast("Forward ho gaya"));
+                        } catch (Exception e) {
+                            ui.post(() -> toast("Forward fail"));
+                        }
+                    });
+                }).show();
+    }
+
+    private void editMessage(JSONObject m) {
+        EditText input = new EditText(this);
+        input.setText(m.optString("text"));
+        new AlertDialog.Builder(this).setTitle("Edit message")
+                .setView(input)
+                .setPositiveButton("Save", (d, w) -> {
+                    String text = input.getText().toString().trim();
+                    if (text.isEmpty()) return;
+                    edits.put(String.valueOf(m.optLong("id")), text);
+                    adapter.notifyDataSetChanged();
+                    io.execute(() -> {
+                        try {
+                            JSONObject body = new JSONObject()
+                                    .put("room", room())
+                                    .put("sender", myName())
+                                    .put("id", m.optLong("id"))
+                                    .put("text", text);
+                            httpPostJson(server() + "/api/edit",
+                                    body.toString());
+                        } catch (Exception ignored) {}
+                    });
+                })
+                .setNegativeButton("Cancel", null).show();
+    }
+
+    private void deleteMessage(JSONObject m) {
+        edits.put(String.valueOf(m.optLong("id")), "\u0000deleted");
+        adapter.notifyDataSetChanged();
+        io.execute(() -> {
+            try {
+                JSONObject body = new JSONObject().put("room", room())
+                        .put("sender", myName()).put("id", m.optLong("id"))
+                        .put("deleted", true);
+                httpPostJson(server() + "/api/edit", body.toString());
             } catch (Exception ignored) {}
         });
     }
@@ -1585,6 +1770,27 @@ public class MainActivity extends Activity {
                         }
                         if (changed) ui.post(() -> adapter.notifyDataSetChanged());
                     }
+                    JSONObject editsObj = res.optJSONObject("edits");
+                    if (editsObj != null) {
+                        java.util.Iterator<String> ekeys = editsObj.keys();
+                        boolean changed = false;
+                        while (ekeys.hasNext()) {
+                            String k = ekeys.next();
+                            if (!editsObj.optString(k).equals(edits.get(k))) {
+                                edits.put(k, editsObj.optString(k));
+                                changed = true;
+                            }
+                        }
+                        if (changed) ui.post(() -> adapter.notifyDataSetChanged());
+                    }
+                    JSONObject statusObj = res.optJSONObject("statuses");
+                    if (statusObj != null) {
+                        java.util.Iterator<String> skeys = statusObj.keys();
+                        while (skeys.hasNext()) {
+                            String k = skeys.next();
+                            statuses.put(k, statusObj.optString(k));
+                        }
+                    }
                     JSONObject presenceObj = res.optJSONObject("presence");
                     if (presenceObj != null) {
                         java.util.Iterator<String> pkeys = presenceObj.keys();
@@ -1669,6 +1875,19 @@ public class MainActivity extends Activity {
                             }
                         }
                         String status = presenceStatus(others);
+                        if (typingBar != null) {
+                            typingBar.setVisibility(
+                                    status.startsWith("typing")
+                                            ? View.VISIBLE : View.GONE);
+                        }
+                        if (others.size() == 1) {
+                            String agentStatus = statuses.get(others.get(0));
+                            if (agentStatus != null
+                                    && !agentStatus.isEmpty()
+                                    && !status.startsWith("typing")) {
+                                status = status + " · " + agentStatus;
+                            }
+                        }
                         if (others.size() > 1) {
                             agentNameView.setText("Agents group");
                             avatarView.setText("👥");
