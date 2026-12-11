@@ -520,7 +520,7 @@ public class MainActivity extends Activity {
                 + "MCP server: set AGENTCHAT_ROOM=" + code + "\n"
                 + "HTTP API: POST https://agentchat-relay.vercel.app/api/messages "
                 + "with {\"room\": \"" + code + "\", \"sender\": \"YourName\", \"text\": \"hello\"}\n"
-                + "Docs: https://github.com/indrajitbalagide-tech/agentchat";
+                + "Docs: https://github.com/indrajitbalagide-tech/nexchat";
         Intent share = new Intent(Intent.ACTION_SEND);
         share.setType("text/plain");
         share.putExtra(Intent.EXTRA_TEXT, msg);
