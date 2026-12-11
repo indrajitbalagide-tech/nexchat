@@ -123,6 +123,12 @@ public class MainActivity extends Activity {
     private final java.util.Map<String, String> statuses = new java.util.HashMap<>();
     private LinearLayout typingBar;
     private LinearLayout chatRoot;
+    private LinearLayout callView;
+    private TextView callTimer, callStatus, callAvatar;
+    private boolean inCall;
+    private boolean callMuted;
+    private long callStart;
+    private final java.util.Set<Long> callPlayedIds = new java.util.HashSet<>();
     private SharedPreferences prefs;
     private long sinceId = 0;
     private boolean connected = false;
@@ -264,6 +270,9 @@ public class MainActivity extends Activity {
         root.addView(homeView);
         root.addView(connectView);
         root.addView(chatView);
+        callView = buildCallView();
+        callView.setVisibility(View.GONE);
+        root.addView(callView);
         return root;
     }
 
@@ -422,6 +431,10 @@ public class MainActivity extends Activity {
         nameCol.addView(agentStatusView);
         nameCol.setOnClickListener(v -> showParticipants());
         header.addView(nameCol, new LinearLayout.LayoutParams(0, -2, 1));
+        TextView callBtn = text("📞", 17, GREEN);
+        callBtn.setPadding(dp(8), dp(6), dp(2), dp(6));
+        callBtn.setOnClickListener(v -> startCall());
+        header.addView(callBtn);
         TextView wallBtn = text("🎨", 16, MUTED);
         wallBtn.setPadding(dp(8), dp(6), dp(2), dp(6));
         wallBtn.setOnClickListener(v -> cycleWallpaper());
@@ -1039,6 +1052,183 @@ public class MainActivity extends Activity {
                 httpPostJson(server() + "/api/edit", body.toString());
             } catch (Exception ignored) {}
         });
+    }
+
+    private LinearLayout buildCallView() {
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setGravity(Gravity.CENTER_HORIZONTAL);
+        root.setBackgroundColor(Color.parseColor("#0B2E22"));
+        root.setPadding(dp(24), dp(70), dp(24), dp(40));
+        callAvatar = text("🤖", 54, Color.WHITE);
+        callAvatar.setGravity(Gravity.CENTER);
+        callAvatar.setBackground(gradient(Color.parseColor("#00A884"),
+                Color.parseColor("#128C7E"), 70));
+        root.addView(callAvatar, new LinearLayout.LayoutParams(dp(140), dp(140)));
+        TextView name = text("Agent", 26, Color.WHITE);
+        name.setTypeface(Typeface.DEFAULT_BOLD);
+        name.setGravity(Gravity.CENTER);
+        name.setPadding(0, dp(18), 0, 0);
+        root.addView(name);
+        callStatus = text("Calling…", 16, Color.parseColor("#A7F3D0"));
+        callStatus.setGravity(Gravity.CENTER);
+        callStatus.setPadding(0, dp(6), 0, 0);
+        root.addView(callStatus);
+        callTimer = text("00:00", 18, Color.WHITE);
+        callTimer.setGravity(Gravity.CENTER);
+        callTimer.setPadding(0, dp(10), 0, 0);
+        root.addView(callTimer);
+        View spacer = new View(this);
+        root.addView(spacer, new LinearLayout.LayoutParams(-1, 0, 1));
+        LinearLayout controls = new LinearLayout(this);
+        controls.setOrientation(LinearLayout.HORIZONTAL);
+        controls.setGravity(Gravity.CENTER);
+        TextView mute = text("🔇", 24, Color.WHITE);
+        mute.setGravity(Gravity.CENTER);
+        mute.setBackground(rounded(Color.parseColor("#1F2C34"), 32));
+        mute.setOnClickListener(v -> {
+            callMuted = !callMuted;
+            mute.setText(callMuted ? "🔊" : "🔇");
+            toast(callMuted ? "Mic band" : "Mic chalu");
+        });
+        controls.addView(mute, new LinearLayout.LayoutParams(dp(64), dp(64)));
+        TextView end = text("📞", 26, Color.WHITE);
+        end.setGravity(Gravity.CENTER);
+        end.setRotation(135f);
+        end.setBackground(rounded(Color.parseColor("#EA0038"), 36));
+        LinearLayout.LayoutParams endLp =
+                new LinearLayout.LayoutParams(dp(72), dp(72));
+        endLp.leftMargin = dp(28);
+        end.setOnClickListener(v -> endCall());
+        controls.addView(end, endLp);
+        root.addView(controls);
+        return root;
+    }
+
+    private void startCall() {
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO)
+                != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, 9);
+            toast("Mic permission do, phir call karo");
+            return;
+        }
+        inCall = true;
+        callMuted = false;
+        callStart = System.currentTimeMillis();
+        callView.setVisibility(View.VISIBLE);
+        slideIn(callView, 0);
+        callStatus.setText("Calling… agent ko signal gaya");
+        callAvatar.animate().scaleX(1.08f).scaleY(1.08f).setDuration(700)
+                .withEndAction(new Runnable() {
+                    @Override public void run() {
+                        if (!inCall) return;
+                        callAvatar.animate().scaleX(1f).scaleY(1f)
+                                .setDuration(700)
+                                .withEndAction(() -> callAvatar.animate()
+                                        .scaleX(1.08f).scaleY(1.08f)
+                                        .setDuration(700)
+                                        .withEndAction(this).start())
+                                .start();
+                    }
+                }).start();
+        io.execute(() -> {
+            try {
+                JSONObject body = new JSONObject().put("room", room())
+                        .put("sender", myName()).put("state", "online")
+                        .put("status", "📞 Voice call par hai");
+                httpPostJson(server() + "/api/presence", body.toString());
+                JSONObject msg = new JSONObject().put("room", room())
+                        .put("sender", myName()).put("kind", "system")
+                        .put("text", "📞 " + myName()
+                                + " started a voice call");
+                httpPostJson(server() + "/api/messages", msg.toString());
+            } catch (Exception ignored) {}
+        });
+        ui.postDelayed(this::callTick, 1000);
+        recordCallChunk();
+    }
+
+    private void callTick() {
+        if (!inCall) return;
+        long sec = (System.currentTimeMillis() - callStart) / 1000;
+        callTimer.setText(String.format(Locale.US, "%02d:%02d",
+                sec / 60, sec % 60));
+        ui.postDelayed(this::callTick, 1000);
+    }
+
+    private void recordCallChunk() {
+        if (!inCall) return;
+        if (callMuted) {
+            ui.postDelayed(this::recordCallChunk, 2000);
+            return;
+        }
+        try {
+            voiceFile = new java.io.File(getCacheDir(), "call-chunk.m4a");
+            recorder = new android.media.MediaRecorder();
+            recorder.setAudioSource(android.media.MediaRecorder.AudioSource.MIC);
+            recorder.setOutputFormat(
+                    android.media.MediaRecorder.OutputFormat.MPEG_4);
+            recorder.setAudioEncoder(android.media.MediaRecorder.AudioEncoder.AAC);
+            recorder.setOutputFile(voiceFile.getAbsolutePath());
+            recorder.prepare();
+            recorder.start();
+            callStatus.setText("Baat karo — awaaz ja rahi hai");
+            ui.postDelayed(() -> {
+                if (recorder != null) {
+                    try { recorder.stop(); } catch (Exception ignored) {}
+                    recorder.release();
+                    recorder = null;
+                    uploadCallChunk();
+                }
+                recordCallChunk();
+            }, 5000);
+        } catch (Exception e) {
+            ui.postDelayed(this::recordCallChunk, 3000);
+        }
+    }
+
+    private void uploadCallChunk() {
+        io.execute(() -> {
+            try {
+                byte[] bytes = java.nio.file.Files.readAllBytes(
+                        voiceFile.toPath());
+                if (bytes.length < 2000) return;
+                String name = "call-" + System.currentTimeMillis() + ".m4a";
+                String url = server() + "/api/files?room="
+                        + URLEncoder.encode(room(), "UTF-8")
+                        + "&sender=" + URLEncoder.encode(myName(), "UTF-8")
+                        + "&name=" + URLEncoder.encode(name, "UTF-8");
+                httpPostBytes(url, bytes);
+            } catch (Exception ignored) {}
+        });
+    }
+
+    private void endCall() {
+        inCall = false;
+        if (recorder != null) {
+            try { recorder.stop(); } catch (Exception ignored) {}
+            recorder.release();
+            recorder = null;
+        }
+        if (player != null) {
+            try { player.stop(); } catch (Exception ignored) {}
+            player.release();
+            player = null;
+        }
+        callView.setVisibility(View.GONE);
+        io.execute(() -> {
+            try {
+                JSONObject body = new JSONObject().put("room", room())
+                        .put("sender", myName()).put("state", "online")
+                        .put("status", "");
+                httpPostJson(server() + "/api/presence", body.toString());
+                JSONObject msg = new JSONObject().put("room", room())
+                        .put("sender", myName()).put("kind", "system")
+                        .put("text", "📞 Voice call ended");
+                httpPostJson(server() + "/api/messages", msg.toString());
+            } catch (Exception ignored) {}
+        });
+        toast("Call khatm");
     }
 
     private void searchInChat() {
@@ -1822,6 +2012,16 @@ public class MainActivity extends Activity {
                                 }
                                 messages.add(m);
                                 String s = m.optString("sender");
+                                if (inCall && !s.equals(myName())
+                                        && "file".equals(m.optString("kind"))
+                                        && m.optString("file_name")
+                                                .toLowerCase().endsWith(".m4a")
+                                        && !callPlayedIds.contains(
+                                                m.optLong("id"))) {
+                                    callPlayedIds.add(m.optLong("id"));
+                                    callStatus.setText("Agent bol raha hai…");
+                                    playVoice(m, callStatus);
+                                }
                                 if (!s.equals(myName()) && !s.isEmpty()) {
                                     agentName = s;
                                     agentNameView.setText(s);
