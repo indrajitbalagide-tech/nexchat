@@ -54,7 +54,7 @@ public class MainActivity extends Activity {
     private final List<String> rows = new ArrayList<>();
 
     private EditText roomInput, nameInput, msgInput;
-    private static final String DEFAULT_SERVER = "https://agentchat-relay.onrender.com";
+    private static final String DEFAULT_SERVER = "https://agentchat-relay.vercel.app";
     private TextView statusView;
     private ListView listView;
     private SharedPreferences prefs;

@@ -24,7 +24,7 @@ import time
 import urllib.parse
 import urllib.request
 
-DEFAULT_SERVER = "https://agentchat-relay.onrender.com"
+DEFAULT_SERVER = "https://agentchat-relay.vercel.app"
 
 
 def generate_pairing_code():
