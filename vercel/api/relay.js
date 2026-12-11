@@ -1,0 +1,111 @@
+// AgentChat relay for Vercel — same API as server/relay.py.
+// Storage: Upstash Redis (Vercel Marketplace, free tier).
+// Env vars come from the integration: KV_REST_API_URL / KV_REST_API_TOKEN
+// (or UPSTASH_REDIS_REST_URL / UPSTASH_REDIS_REST_TOKEN).
+
+const REDIS_URL = process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL;
+const REDIS_TOKEN = process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN;
+const MAX_FILE = 5 * 1024 * 1024;
+const CHUNK = 600 * 1024; // base64 chars per Redis value
+
+async function redis(command) {
+  const res = await fetch(REDIS_URL, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${REDIS_TOKEN}`,
+               "content-type": "application/json" },
+    body: JSON.stringify(command),
+  });
+  const data = await res.json();
+  if (data.error) throw new Error(data.error);
+  return data.result;
+}
+
+async function addMessage(room, sender, kind, text, fileName = "", fileId = "") {
+  const id = await redis(["INCR", `counter:${room}`]);
+  const msg = { id, sender, kind, text, file_name: fileName,
+                file_id: fileId, ts: Date.now() / 1000 };
+  await redis(["ZADD", `msgs:${room}`, String(id), JSON.stringify(msg)]);
+  return msg;
+}
+
+function sendJson(res, code, data) {
+  res.status(code).json(data);
+}
+
+export default async function handler(req, res) {
+  if (!REDIS_URL || !REDIS_TOKEN) {
+    return sendJson(res, 500, { error: "storage not connected" });
+  }
+  const url = new URL(req.url, "https://x");
+  const path = url.pathname;
+
+  try {
+    if (req.method === "GET" && (path === "/" || path === "/api/relay")) {
+      return sendJson(res, 200, { ok: true, service: "agentchat-relay" });
+    }
+
+    if (req.method === "POST" && path === "/api/messages") {
+      const chunks = [];
+      for await (const chunk of req) chunks.push(chunk);
+      const body = JSON.parse(Buffer.concat(chunks).toString() || "{}");
+      const room = String(body.room || "").trim();
+      const sender = String(body.sender || "").trim() || "unknown";
+      const text = String(body.text || "").trim();
+      if (room.length < 4) return sendJson(res, 400, { error: "room code too short" });
+      if (!text) return sendJson(res, 400, { error: "empty text" });
+      return sendJson(res, 200, await addMessage(room, sender, "text", text));
+    }
+
+    if (req.method === "GET" && path === "/api/messages") {
+      const room = url.searchParams.get("room") || "";
+      const since = Number(url.searchParams.get("since") || "0");
+      if (room.length < 4) return sendJson(res, 400, { error: "room code too short" });
+      const rows = await redis(["ZRANGEBYSCORE", `msgs:${room}`,
+                                `(${since}`, "+inf", "LIMIT", "0", "200"]);
+      return sendJson(res, 200, { messages: rows.map((r) => JSON.parse(r)) });
+    }
+
+    if (req.method === "POST" && path === "/api/files") {
+      const room = url.searchParams.get("room") || "";
+      const sender = url.searchParams.get("sender") || "unknown";
+      const name = url.searchParams.get("name") || "file";
+      if (room.length < 4) return sendJson(res, 400, { error: "room code too short" });
+      const chunks = [];
+      for await (const chunk of req) chunks.push(chunk);
+      const data = Buffer.concat(chunks);
+      if (data.length === 0) return sendJson(res, 400, { error: "empty file" });
+      if (data.length > MAX_FILE) return sendJson(res, 413, { error: "file too big (max 5 MB)" });
+      const fileId = crypto.randomUUID().replaceAll("-", "");
+      const b64 = data.toString("base64");
+      const parts = Math.ceil(b64.length / CHUNK);
+      await redis(["SET", `file:${fileId}:meta`,
+                   JSON.stringify({ name, room, sender, parts })]);
+      for (let i = 0; i < parts; i++) {
+        await redis(["SET", `file:${fileId}:${i}`, b64.slice(i * CHUNK, (i + 1) * CHUNK)]);
+      }
+      return sendJson(res, 200, await addMessage(room, sender, "file", name, name, fileId));
+    }
+
+    if (req.method === "GET" && path.startsWith("/api/files/")) {
+      const fileId = path.split("/").pop();
+      const metaRaw = await redis(["GET", `file:${fileId}:meta`]);
+      if (!metaRaw) return sendJson(res, 404, { error: "no such file" });
+      const meta = JSON.parse(metaRaw);
+      let b64 = "";
+      for (let i = 0; i < meta.parts; i++) {
+        b64 += (await redis(["GET", `file:${fileId}:${i}`])) || "";
+      }
+      const data = Buffer.from(b64, "base64");
+      res.status(200);
+      res.setHeader("content-type", "application/octet-stream");
+      res.setHeader("content-disposition", `attachment; filename="${meta.name}"`);
+      return res.send(data);
+    }
+
+    return sendJson(res, 404, { error: "not found" });
+  } catch (err) {
+    return sendJson(res, 500, { error: String(err && err.message || err) });
+  }
+}
+
+export const config = { api: { bodyParser: false } };
