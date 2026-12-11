@@ -462,6 +462,8 @@ public class MainActivity extends Activity {
         // message list
         listView = new ListView(this);
         listView.setDividerHeight(0);
+        listView.setStackFromBottom(true);
+        listView.setTranscriptMode(ListView.TRANSCRIPT_MODE_ALWAYS_SCROLL);
         listView.setPadding(dp(6), dp(6), dp(6), dp(6));
         listView.setClipToPadding(false);
         adapter = new BaseAdapter() {
@@ -2073,7 +2075,8 @@ public class MainActivity extends Activity {
                                 pendingUnread = 0;
                             }
                             adapter.notifyDataSetChanged();
-                            listView.setSelection(messages.size() - 1);
+                            listView.post(() -> listView.setSelection(
+                                    listView.getCount() - 1));
                             markRead();
                             io.execute(() -> {
                                 try {
