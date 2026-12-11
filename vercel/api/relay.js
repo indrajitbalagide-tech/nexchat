@@ -53,6 +53,9 @@ export default async function handler(req, res) {
       const text = String(body.text || "").trim();
       if (room.length < 4) return sendJson(res, 400, { error: "room code too short" });
       if (!text) return sendJson(res, 400, { error: "empty text" });
+      if (await isBlocked(room, sender)) {
+        return sendJson(res, 403, { error: "removed by owner" });
+      }
       const kind = body.kind === "system" ? "system" : "text";
       return sendJson(res, 200, await addMessage(room, sender, kind, text));
     }
@@ -66,7 +69,12 @@ export default async function handler(req, res) {
       const reads = await redis(["HGETALL", `reads:${room}`]) || [];
       const readMap = {};
       for (let i = 0; i + 1 < reads.length; i += 2) readMap[reads[i]] = Number(reads[i + 1]);
-      return sendJson(res, 200, { messages: rows.map((r) => JSON.parse(r)), reads: readMap });
+      const blockedRaw = await redis(["HGETALL", `blocked:${room}`]) || [];
+      const blocked = [];
+      for (let i = 0; i + 1 < blockedRaw.length; i += 2) {
+        if (blockedRaw[i + 1] === "1") blocked.push(blockedRaw[i]);
+      }
+      return sendJson(res, 200, { messages: rows.map((r) => JSON.parse(r)), reads: readMap, blocked });
     }
 
     if (req.method === "POST" && path === "/api/read") {
@@ -78,6 +86,26 @@ export default async function handler(req, res) {
       const upTo = Number(body.up_to || 0);
       if (room.length < 4 || !sender) return sendJson(res, 400, { error: "room and sender required" });
       await redis(["HSET", `reads:${room}`, sender, String(upTo)]);
+      return sendJson(res, 200, { ok: true });
+    }
+
+    if (req.method === "POST" && path === "/api/members") {
+      const chunks = [];
+      for await (const chunk of req) chunks.push(chunk);
+      const body = JSON.parse(Buffer.concat(chunks).toString() || "{}");
+      const room = String(body.room || "").trim();
+      const sender = String(body.sender || "").trim();
+      const action = String(body.action || "");
+      if (room.length < 4 || !sender) return sendJson(res, 400, { error: "room and sender required" });
+      if (action === "remove") {
+        await redis(["HSET", `blocked:${room}`, sender, "1"]);
+        await addMessage(room, sender, "system", `${sender} was removed by the owner`);
+      } else if (action === "add") {
+        await redis(["HDEL", `blocked:${room}`, sender]);
+        await addMessage(room, sender, "system", `${sender} was added back by the owner`);
+      } else {
+        return sendJson(res, 400, { error: "action must be add or remove" });
+      }
       return sendJson(res, 200, { ok: true });
     }
 

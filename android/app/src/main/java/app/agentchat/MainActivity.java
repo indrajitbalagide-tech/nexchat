@@ -90,6 +90,7 @@ public class MainActivity extends Activity {
     private LinearLayout connectView, chatView, homeView;
     private LinearLayout chatListBox;
     private final java.util.Map<String, Long> reads = new java.util.HashMap<>();
+    private final java.util.Set<String> blockedAgents = new java.util.HashSet<>();
     private EditText roomInput, nameInput, msgInput;
     private TextView agentNameView, agentStatusView, avatarView, sendBtn;
     private ListView listView;
@@ -355,6 +356,7 @@ public class MainActivity extends Activity {
         agentStatusView = text("connecting…", 13, MUTED);
         nameCol.addView(agentNameView);
         nameCol.addView(agentStatusView);
+        nameCol.setOnClickListener(v -> showParticipants());
         header.addView(nameCol, new LinearLayout.LayoutParams(0, -2, 1));
         TextView invite = text("➕", 18, GREEN);
         invite.setPadding(dp(10), dp(6), dp(4), dp(6));
@@ -668,6 +670,57 @@ public class MainActivity extends Activity {
         super.onPause();
     }
 
+    // ---------- participants: add / remove agents ----------
+
+    private void showParticipants() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(8), dp(8), dp(8), dp(8));
+        java.util.List<String> agents = new java.util.ArrayList<>();
+        for (String n : participants) {
+            if (!n.equals(myName())) agents.add(n);
+        }
+        if (agents.isEmpty()) {
+            box.addView(text("No agents in this chat yet.", 15, MUTED));
+        }
+        for (String agent : agents) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(dp(8), dp(10), dp(8), dp(10));
+            boolean removed = blockedAgents.contains(agent);
+            TextView name = text(agent + (removed ? "  (removed)" : ""), 16,
+                    removed ? MUTED : TEXT);
+            row.addView(name, new LinearLayout.LayoutParams(0, -2, 1));
+            TextView action = text(removed ? "Add back" : "Remove", 14,
+                    removed ? GREEN : Color.parseColor("#F15C6D"));
+            action.setPadding(dp(10), dp(6), dp(10), dp(6));
+            action.setOnClickListener(v -> memberAction(agent, removed ? "add" : "remove"));
+            row.addView(action);
+            box.addView(row);
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("Agents in this chat")
+                .setView(box)
+                .setPositiveButton("Add agent", (d, w) -> shareCode())
+                .setNegativeButton("Close", null)
+                .show();
+    }
+
+    private void memberAction(String agent, String action) {
+        io.execute(() -> {
+            try {
+                JSONObject body = new JSONObject().put("room", room())
+                        .put("sender", agent).put("action", action);
+                httpPostJson(server() + "/api/members", body.toString());
+                ui.post(() -> toast("remove".equals(action)
+                        ? agent + " removed" : agent + " added back"));
+            } catch (Exception e) {
+                ui.post(() -> toast("Failed: " + e.getMessage()));
+            }
+        });
+    }
+
     // ---------- auto update ----------
 
     private void checkForUpdate() {
@@ -822,6 +875,13 @@ public class MainActivity extends Activity {
                         while (keys.hasNext()) {
                             String k = keys.next();
                             reads.put(k, readsObj.optLong(k));
+                        }
+                    }
+                    JSONArray blockedArr = res.optJSONArray("blocked");
+                    if (blockedArr != null) {
+                        blockedAgents.clear();
+                        for (int i = 0; i < blockedArr.length(); i++) {
+                            blockedAgents.add(blockedArr.optString(i));
                         }
                     }
                     JSONArray arr = res.optJSONArray("messages");
