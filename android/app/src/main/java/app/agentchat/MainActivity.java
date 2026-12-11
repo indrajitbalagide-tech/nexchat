@@ -1,6 +1,13 @@
 package app.agentchat;
 
 import android.Manifest;
+import android.app.AlertDialog;
+import android.app.DownloadManager;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.IntentFilter;
+import android.net.Uri;
+import android.os.Environment;
 import android.app.Activity;
 import android.content.pm.PackageManager;
 import android.content.ContentValues;
@@ -114,6 +121,7 @@ public class MainActivity extends Activity {
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 7);
         }
         startService(new Intent(this, PollService.class));
+        checkForUpdate();
     }
 
     private int dp(int v) {
@@ -658,6 +666,81 @@ public class MainActivity extends Activity {
     protected void onPause() {
         PollService.appForeground = false;
         super.onPause();
+    }
+
+    // ---------- auto update ----------
+
+    private void checkForUpdate() {
+        io.execute(() -> {
+            try {
+                String json = httpGet(
+                        "https://api.github.com/repos/indrajitbalagide-tech/nexchat/releases/latest");
+                JSONObject rel = new JSONObject(json);
+                String tag = rel.optString("tag_name", "").replace("v", "");
+                String current = getPackageManager()
+                        .getPackageInfo(getPackageName(), 0).versionName;
+                if (tag.isEmpty() || !isNewer(tag, current)) return;
+                JSONArray assets = rel.optJSONArray("assets");
+                String apkUrl = "";
+                for (int i = 0; assets != null && i < assets.length(); i++) {
+                    JSONObject a = assets.optJSONObject(i);
+                    if (a.optString("name").endsWith(".apk")) {
+                        apkUrl = a.optString("browser_download_url");
+                    }
+                }
+                if (apkUrl.isEmpty()) return;
+                String url = apkUrl;
+                ui.post(() -> new AlertDialog.Builder(this)
+                        .setTitle("Update available — v" + tag)
+                        .setMessage("A new NexChat version is ready. Update now?")
+                        .setPositiveButton("Update", (d, w) -> downloadUpdate(url, tag))
+                        .setNegativeButton("Later", null)
+                        .show());
+            } catch (Exception ignored) {}
+        });
+    }
+
+    private boolean isNewer(String tag, String current) {
+        String[] a = tag.split("\\.");
+        String[] b = current.split("\\.");
+        for (int i = 0; i < Math.max(a.length, b.length); i++) {
+            int x = i < a.length ? Integer.parseInt(a[i].replaceAll("[^0-9]", "0")) : 0;
+            int y = i < b.length ? Integer.parseInt(b[i].replaceAll("[^0-9]", "0")) : 0;
+            if (x != y) return x > y;
+        }
+        return false;
+    }
+
+    private void downloadUpdate(String url, String tag) {
+        DownloadManager dm = (DownloadManager) getSystemService(Context.DOWNLOAD_SERVICE);
+        DownloadManager.Request req = new DownloadManager.Request(Uri.parse(url));
+        req.setTitle("NexChat v" + tag);
+        req.setNotificationVisibility(
+                DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
+        req.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS,
+                "NexChat-v" + tag + ".apk");
+        long downloadId = dm.enqueue(req);
+        toast("Downloading update…");
+        BroadcastReceiver receiver = new BroadcastReceiver() {
+            @Override
+            public void onReceive(Context context, Intent intent) {
+                long id = intent.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1);
+                if (id != downloadId) return;
+                unregisterReceiver(this);
+                Uri uri = dm.getUriForDownloadedFile(downloadId);
+                if (uri == null) {
+                    toast("Download failed — try again");
+                    return;
+                }
+                Intent install = new Intent(Intent.ACTION_VIEW);
+                install.setDataAndType(uri, "application/vnd.android.package-archive");
+                install.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                        | Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(install);
+            }
+        };
+        registerReceiver(receiver,
+                new IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE));
     }
 
     // ---------- logic ----------
