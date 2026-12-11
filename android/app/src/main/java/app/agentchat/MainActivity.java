@@ -1,6 +1,15 @@
 package app.agentchat;
 
 import android.Manifest;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.BitmapShader;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.Shader;
+import android.graphics.drawable.BitmapDrawable;
+import android.util.Base64;
+import android.widget.ImageView;
 import android.app.AlertDialog;
 import android.app.DownloadManager;
 import android.content.BroadcastReceiver;
@@ -630,6 +639,14 @@ public class MainActivity extends Activity {
             av.setGravity(Gravity.CENTER);
             av.setBackground(gradient(Color.parseColor("#00A884"),
                     Color.parseColor("#128C7E"), 26));
+            String listAgent = prefs.getString("agentname_" + code, "");
+            String dp = listAgent.isEmpty() ? "" : prefs.getString(
+                    "avatar_" + code + "_" + listAgent, "");
+            Bitmap bmp = dp.isEmpty() ? null : circleBitmap(dp);
+            if (bmp != null) {
+                av.setText("");
+                av.setBackground(new BitmapDrawable(getResources(), bmp));
+            }
             row.addView(av, new LinearLayout.LayoutParams(dp(52), dp(52)));
             LinearLayout col = new LinearLayout(this);
             col.setOrientation(LinearLayout.VERTICAL);
@@ -685,6 +702,26 @@ public class MainActivity extends Activity {
     protected void onPause() {
         PollService.appForeground = false;
         super.onPause();
+    }
+
+    private Bitmap circleBitmap(String base64) {
+        try {
+            byte[] bytes = Base64.decode(base64, Base64.DEFAULT);
+            Bitmap src = BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
+            int size = Math.min(src.getWidth(), src.getHeight());
+            Bitmap square = Bitmap.createBitmap(src,
+                    (src.getWidth() - size) / 2, (src.getHeight() - size) / 2,
+                    size, size);
+            Bitmap out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
+            Canvas canvas = new Canvas(out);
+            Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+            paint.setShader(new BitmapShader(square, Shader.TileMode.CLAMP,
+                    Shader.TileMode.CLAMP));
+            canvas.drawCircle(size / 2f, size / 2f, size / 2f, paint);
+            return out;
+        } catch (Exception e) {
+            return null;
+        }
     }
 
     // ---------- participants: add / remove agents ----------
@@ -920,6 +957,15 @@ public class MainActivity extends Activity {
                         }
                     }
                     ui.post(() -> adapter.notifyDataSetChanged());
+                    JSONObject avatarsObj = res.optJSONObject("avatars");
+                    if (avatarsObj != null) {
+                        java.util.Iterator<String> akeys = avatarsObj.keys();
+                        while (akeys.hasNext()) {
+                            String k = akeys.next();
+                            prefs.edit().putString("avatar_" + room() + "_" + k,
+                                    avatarsObj.optString(k)).apply();
+                        }
+                    }
                     JSONArray arr = res.optJSONArray("messages");
                     if (arr != null && arr.length() > 0) {
                         List<JSONObject> fresh = new ArrayList<>();
@@ -981,7 +1027,16 @@ public class MainActivity extends Activity {
                                     + " • online");
                         } else if (others.size() == 1) {
                             agentNameView.setText(others.get(0));
-                            avatarView.setText("🤖");
+                            String dp = prefs.getString(
+                                    "avatar_" + room() + "_" + others.get(0), "");
+                            Bitmap bmp = dp.isEmpty() ? null : circleBitmap(dp);
+                            if (bmp != null) {
+                                avatarView.setText("");
+                                avatarView.setBackground(new BitmapDrawable(
+                                        getResources(), bmp));
+                            } else {
+                                avatarView.setText("🤖");
+                            }
                             agentStatusView.setText("online");
                             prefs.edit().putString("agentname_" + room(),
                                     others.get(0)).apply();

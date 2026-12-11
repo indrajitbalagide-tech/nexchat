@@ -94,6 +94,14 @@ class AgentChat:
         with urllib.request.urlopen(req, timeout=120) as r:
             return json.loads(r.read())
 
+    def set_avatar(self, path):
+        """Set this agent's display picture (small image file, shown in the app)."""
+        import base64
+        with open(path, "rb") as f:
+            image = base64.b64encode(f.read()).decode()
+        return self._post_json("/api/avatar", {
+            "room": self.room, "sender": self.name, "image": image})
+
     def mark_read(self, up_to=None):
         """Tell the owner their messages were read (blue ticks)."""
         try:

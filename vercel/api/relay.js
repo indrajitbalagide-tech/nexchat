@@ -79,7 +79,10 @@ export default async function handler(req, res) {
       for (let i = 0; i + 1 < blockedRaw.length; i += 2) {
         if (blockedRaw[i + 1] === "1") blocked.push(blockedRaw[i]);
       }
-      return sendJson(res, 200, { messages: rows.map((r) => JSON.parse(r)), reads: readMap, blocked });
+      const avatarsRaw = await redis(["HGETALL", `avatars:${room}`]) || [];
+      const avatars = {};
+      for (let i = 0; i + 1 < avatarsRaw.length; i += 2) avatars[avatarsRaw[i]] = avatarsRaw[i + 1];
+      return sendJson(res, 200, { messages: rows.map((r) => JSON.parse(r)), reads: readMap, blocked, avatars });
     }
 
     if (req.method === "POST" && path === "/api/read") {
@@ -111,6 +114,20 @@ export default async function handler(req, res) {
       } else {
         return sendJson(res, 400, { error: "action must be add or remove" });
       }
+      return sendJson(res, 200, { ok: true });
+    }
+
+    if (req.method === "POST" && path === "/api/avatar") {
+      const chunks = [];
+      for await (const chunk of req) chunks.push(chunk);
+      const body = JSON.parse(Buffer.concat(chunks).toString() || "{}");
+      const room = String(body.room || "").trim();
+      const sender = String(body.sender || "").trim();
+      const image = String(body.image || "");
+      if (room.length < 4 || !sender || !image || image.length > 400000) {
+        return sendJson(res, 400, { error: "room, sender and small base64 image required" });
+      }
+      await redis(["HSET", `avatars:${room}`, sender, image]);
       return sendJson(res, 200, { ok: true });
     }
 
