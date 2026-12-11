@@ -6,7 +6,11 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.database.Cursor;
 import android.graphics.Color;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.Paint;
 import android.graphics.Typeface;
+import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Bundle;
@@ -69,7 +73,8 @@ public class MainActivity extends Activity {
     private static final int NOTICE_BG = Color.parseColor("#182229");
     private static final int NOTICE_TEXT = Color.parseColor("#FFD279");
 
-    private final ExecutorService io = Executors.newSingleThreadExecutor();
+    private final ExecutorService io = Executors.newCachedThreadPool();
+    private final ExecutorService pollIo = Executors.newSingleThreadExecutor();
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final List<JSONObject> messages = new ArrayList<>();
 
@@ -113,6 +118,46 @@ public class MainActivity extends Activity {
         return g;
     }
 
+    private GradientDrawable gradient(int c1, int c2, float radiusDp) {
+        GradientDrawable g = new GradientDrawable(
+                GradientDrawable.Orientation.TL_BR, new int[]{c1, c2});
+        g.setCornerRadius(dp((int) radiusDp));
+        return g;
+    }
+
+    private GradientDrawable bubbleShape(int color, boolean mine) {
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(color);
+        float r = dp(10), tail = dp(2);
+        if (mine) {
+            g.setCornerRadii(new float[]{r, r, tail, tail, r, r, r, r});
+        } else {
+            g.setCornerRadii(new float[]{tail, tail, r, r, r, r, r, r});
+        }
+        return g;
+    }
+
+    private BitmapDrawable chatPattern() {
+        int size = dp(120);
+        Bitmap bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(bmp);
+        c.drawColor(BG);
+        Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        paint.setColor(Color.parseColor("#122028"));
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setStrokeWidth(dp(1));
+        c.drawCircle(dp(20), dp(24), dp(9), paint);
+        c.drawCircle(dp(88), dp(70), dp(13), paint);
+        c.drawCircle(dp(52), dp(104), dp(6), paint);
+        c.drawLine(dp(70), dp(14), dp(82), dp(26), paint);
+        c.drawLine(dp(82), dp(14), dp(70), dp(26), paint);
+        c.drawRect(dp(14), dp(78), dp(30), dp(94), paint);
+        BitmapDrawable d = new BitmapDrawable(getResources(), bmp);
+        d.setTileModeXY(android.graphics.Shader.TileMode.REPEAT,
+                android.graphics.Shader.TileMode.REPEAT);
+        return d;
+    }
+
     private TextView text(String s, int size, int color) {
         TextView t = new TextView(this);
         t.setText(s);
@@ -143,7 +188,10 @@ public class MainActivity extends Activity {
 
         TextView logo = text("💬", 44, Color.WHITE);
         logo.setGravity(Gravity.CENTER);
-        logo.setBackground(circle(GREEN));
+        GradientDrawable logoBg = gradient(Color.parseColor("#25D366"),
+                Color.parseColor("#128C7E"), 48);
+        logo.setBackground(logoBg);
+        logo.setElevation(dp(6));
         LinearLayout.LayoutParams logoLp = new LinearLayout.LayoutParams(dp(96), dp(96));
         logoLp.bottomMargin = dp(20);
         root.addView(logo, logoLp);
@@ -213,6 +261,12 @@ public class MainActivity extends Activity {
         how.setLineSpacing(0, 1.25f);
         root.addView(how);
 
+        TextView footer = text("AgentChat • open source • messaging, file, share — bas",
+                12, MUTED);
+        footer.setGravity(Gravity.CENTER);
+        footer.setPadding(0, dp(36), 0, 0);
+        root.addView(footer);
+
         return root;
     }
 
@@ -236,13 +290,14 @@ public class MainActivity extends Activity {
     private LinearLayout buildChatView() {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(BG);
+        root.setBackground(chatPattern());
 
         // header
         LinearLayout header = new LinearLayout(this);
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
         header.setBackgroundColor(HEADER);
+        header.setElevation(dp(4));
         header.setPadding(dp(8), dp(8), dp(12), dp(8));
 
         TextView back = text("←", 22, TEXT);
@@ -257,7 +312,9 @@ public class MainActivity extends Activity {
         avatarView = text("A", 20, Color.WHITE);
         avatarView.setGravity(Gravity.CENTER);
         avatarView.setTypeface(Typeface.DEFAULT_BOLD);
-        avatarView.setBackground(circle(Color.parseColor("#128C7E")));
+        GradientDrawable av = gradient(Color.parseColor("#00A884"),
+                Color.parseColor("#128C7E"), 21);
+        avatarView.setBackground(av);
         header.addView(avatarView, new LinearLayout.LayoutParams(dp(42), dp(42)));
 
         LinearLayout nameCol = new LinearLayout(this);
@@ -285,6 +342,17 @@ public class MainActivity extends Activity {
                 return bubble(messages.get(pos));
             }
         };
+        TextView notice = text("🔒 Pairing code se judi chat hai. "
+                + "Code jiske paas hai, sirf wahi is chat me aa sakta hai.",
+                12, NOTICE_TEXT);
+        notice.setGravity(Gravity.CENTER);
+        notice.setBackground(rounded(NOTICE_BG, 8));
+        notice.setPadding(dp(12), dp(8), dp(12), dp(8));
+        LinearLayout noticeWrap = new LinearLayout(this);
+        noticeWrap.setGravity(Gravity.CENTER);
+        noticeWrap.setPadding(dp(24), dp(8), dp(24), dp(8));
+        noticeWrap.addView(notice);
+        listView.addHeaderView(noticeWrap);
         listView.setAdapter(adapter);
         root.addView(listView, new LinearLayout.LayoutParams(-1, 0, 1));
 
@@ -298,6 +366,7 @@ public class MainActivity extends Activity {
         pill.setOrientation(LinearLayout.HORIZONTAL);
         pill.setGravity(Gravity.CENTER_VERTICAL);
         pill.setBackground(rounded(HEADER, 26));
+        pill.setElevation(dp(3));
         pill.setPadding(dp(10), dp(2), dp(10), dp(2));
 
         msgInput = new EditText(this);
@@ -318,7 +387,10 @@ public class MainActivity extends Activity {
 
         sendBtn = text("➤", 20, Color.WHITE);
         sendBtn.setGravity(Gravity.CENTER);
-        sendBtn.setBackground(circle(GREEN));
+        GradientDrawable sendBg = gradient(Color.parseColor("#25D366"),
+                Color.parseColor("#00A884"), 25);
+        sendBtn.setBackground(sendBg);
+        sendBtn.setElevation(dp(3));
         LinearLayout.LayoutParams sendLp = new LinearLayout.LayoutParams(dp(50), dp(50));
         sendLp.leftMargin = dp(6);
         sendBtn.setOnClickListener(v -> sendText());
@@ -346,7 +418,8 @@ public class MainActivity extends Activity {
 
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setBackground(rounded(mine ? BUBBLE_OUT : BUBBLE_IN, 10));
+        card.setBackground(bubbleShape(mine ? BUBBLE_OUT : BUBBLE_IN, mine));
+        card.setElevation(dp(1));
         card.setPadding(dp(10), dp(6), dp(10), dp(6));
 
         if (!mine) {
@@ -377,7 +450,9 @@ public class MainActivity extends Activity {
 
         String time = new SimpleDateFormat("h:mm a", Locale.US)
                 .format(new Date((long) (m.optDouble("ts") * 1000)));
-        TextView meta = text(mine ? time + "  ✓✓" : time, 11, mine ? TICK : MUTED);
+        boolean pending = m.optBoolean("pending");
+        TextView meta = text(mine ? time + (pending ? "  🕐" : "  ✓✓") : time,
+                11, mine && !pending ? TICK : MUTED);
         meta.setGravity(Gravity.END);
         card.addView(meta);
 
@@ -447,7 +522,7 @@ public class MainActivity extends Activity {
     private void startPolling() {
         if (polling) return;
         polling = true;
-        io.execute(() -> {
+        pollIo.execute(() -> {
             while (connected) {
                 try {
                     String url = server() + "/api/messages?room="
@@ -463,6 +538,16 @@ public class MainActivity extends Activity {
                         }
                         ui.post(() -> {
                             for (JSONObject m : fresh) {
+                                if (m.optString("sender").equals(myName())) {
+                                    for (int i = messages.size() - 1; i >= 0; i--) {
+                                        JSONObject l = messages.get(i);
+                                        if (l.optBoolean("pending")
+                                                && l.optString("text").equals(m.optString("text"))) {
+                                            messages.remove(i);
+                                            break;
+                                        }
+                                    }
+                                }
                                 messages.add(m);
                                 String s = m.optString("sender");
                                 if (!s.equals(myName()) && !s.isEmpty()) {
@@ -492,6 +577,16 @@ public class MainActivity extends Activity {
         String text = msgInput.getText().toString().trim();
         if (text.isEmpty()) return;
         msgInput.setText("");
+        try {
+            JSONObject local = new JSONObject()
+                    .put("id", -System.currentTimeMillis())
+                    .put("sender", myName()).put("kind", "text").put("text", text)
+                    .put("ts", System.currentTimeMillis() / 1000.0)
+                    .put("pending", true);
+            messages.add(local);
+            adapter.notifyDataSetChanged();
+            listView.setSelection(messages.size() - 1);
+        } catch (Exception ignored) {}
         io.execute(() -> {
             try {
                 JSONObject body = new JSONObject()
