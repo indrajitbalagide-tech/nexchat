@@ -39,7 +39,23 @@ public class PollService extends Service {
         NotificationManager nm = getSystemService(NotificationManager.class);
         nm.createNotificationChannel(new NotificationChannel(
                 CHANNEL, "Messages", NotificationManager.IMPORTANCE_HIGH));
-        startForeground(1, buildNotification("NexChat", "Connected to your agents"));
+        // Android requires a foreground-service notification; keep it silent
+        // and minimal so only real message notifications alert the owner.
+        NotificationChannel bg = new NotificationChannel(
+                "nexchat_background", "Background service",
+                NotificationManager.IMPORTANCE_MIN);
+        bg.setShowBadge(false);
+        bg.setSound(null, null);
+        nm.createNotificationChannel(bg);
+        Intent open = new Intent(this, MainActivity.class);
+        PendingIntent pi = PendingIntent.getActivity(this, 1, open,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        startForeground(1, new Notification.Builder(this, "nexchat_background")
+                .setSmallIcon(android.R.drawable.sym_action_chat)
+                .setContentTitle("NexChat")
+                .setContentIntent(pi)
+                .setOngoing(true)
+                .build());
         thread = new Thread(this::loop);
         thread.start();
     }
