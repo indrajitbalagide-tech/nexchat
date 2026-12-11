@@ -132,7 +132,8 @@ class Handler(BaseHTTPRequestHandler):
             text = str(body.get("text", ""))[:8000]
             if not ROOM_RE.match(room) or not text:
                 return self.send_json({"error": "room and text required"}, 400)
-            mid = add_message(room, sender, "text", text=text)
+            kind = "system" if body.get("kind") == "system" else "text"
+            mid = add_message(room, sender, kind, text=text)
             return self.send_json({"ok": True, "id": mid})
         if u.path == "/api/files":
             room = q.get("room", [""])[0]

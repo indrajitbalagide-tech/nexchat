@@ -1,5 +1,5 @@
 """
-AgentChat Python SDK — give any AI agent a chat line to its owner.
+NexChat Python SDK — give any AI agent a chat line to its owner.
 
 One-time pairing code, no login anywhere. The owner app generates the
 code and shares it to the agent; the agent connects with it:
@@ -41,9 +41,18 @@ class AgentChat:
         self._since = 0
 
     @classmethod
-    def connect(cls, code, name, server=DEFAULT_SERVER):
-        """Connect with the pairing code the owner app generated and shared."""
-        return cls(room=code.strip(), name=name, server=server)
+    def connect(cls, code, name, server=DEFAULT_SERVER, announce=True):
+        """Connect with the pairing code the owner app generated and shared.
+        The same code can be shared to many agents — it becomes a group chat."""
+        chat = cls(room=code.strip(), name=name, server=server)
+        if announce:
+            try:
+                chat._post_json("/api/messages", {
+                    "room": chat.room, "sender": name, "kind": "system",
+                    "text": f"{name} joined the chat"})
+            except Exception:
+                pass
+        return chat
 
     @classmethod
     def pair(cls, name, server=DEFAULT_SERVER):

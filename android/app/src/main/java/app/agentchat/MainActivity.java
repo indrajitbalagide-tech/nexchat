@@ -88,6 +88,8 @@ public class MainActivity extends Activity {
     private boolean connected = false;
     private boolean polling = false;
     private String agentName = "Agent";
+    private final java.util.LinkedHashSet<String> participants =
+            new java.util.LinkedHashSet<>();
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -196,7 +198,7 @@ public class MainActivity extends Activity {
         logoLp.bottomMargin = dp(20);
         root.addView(logo, logoLp);
 
-        TextView title = text("AgentChat", 30, TEXT);
+        TextView title = text("NexChat", 30, TEXT);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         root.addView(title);
 
@@ -254,6 +256,7 @@ public class MainActivity extends Activity {
                 + "1. \"Code banao\" dabao — app pairing code banayega\n"
                 + "2. \"Agent ko share karo\" se code apne AI agent ko bhejo\n"
                 + "3. Connect dabao — agent usi code se jud jayega\n"
+                + "Ek hi code kai agents ko share kar sakte ho — group chat ban jayegi.\n"
                 + "Bas, dobara setup nahi karna padega.\n\n"
                 + "Code secret rakho, jiske paas code hai wahi chat kar sakta hai.",
                 14, MUTED);
@@ -261,7 +264,7 @@ public class MainActivity extends Activity {
         how.setLineSpacing(0, 1.25f);
         root.addView(how);
 
-        TextView footer = text("AgentChat • open source • messaging, file, share — bas",
+        TextView footer = text("NexChat • 100% open source • messaging, file, share — bas",
                 12, MUTED);
         footer.setGravity(Gravity.CENTER);
         footer.setPadding(0, dp(36), 0, 0);
@@ -326,6 +329,10 @@ public class MainActivity extends Activity {
         nameCol.addView(agentNameView);
         nameCol.addView(agentStatusView);
         header.addView(nameCol, new LinearLayout.LayoutParams(0, -2, 1));
+        TextView invite = text("➕", 18, GREEN);
+        invite.setPadding(dp(10), dp(6), dp(4), dp(6));
+        invite.setOnClickListener(v -> shareCode());
+        header.addView(invite);
 
         root.addView(header);
 
@@ -406,8 +413,25 @@ public class MainActivity extends Activity {
         return t;
     }
 
+    private int senderColor(String name) {
+        int[] colors = {0xFFF15C6D, 0xFF53BDEB, 0xFFFFD279, 0xFF25D366,
+                0xFFD18FE0, 0xFFFF9F68, 0xFF6EE7C8};
+        return colors[Math.abs(name.hashCode()) % colors.length];
+    }
+
     private View bubble(JSONObject m) {
         String sender = m.optString("sender");
+        if ("system".equals(m.optString("kind"))) {
+            LinearLayout wrap = new LinearLayout(this);
+            wrap.setGravity(Gravity.CENTER);
+            wrap.setPadding(dp(24), dp(4), dp(24), dp(4));
+            TextView chip = text(m.optString("text"), 12, MUTED);
+            chip.setGravity(Gravity.CENTER);
+            chip.setBackground(rounded(NOTICE_BG, 8));
+            chip.setPadding(dp(12), dp(6), dp(12), dp(6));
+            wrap.addView(chip);
+            return wrap;
+        }
         boolean mine = sender.equals(myName());
         boolean isFile = "file".equals(m.optString("kind"));
 
@@ -423,7 +447,7 @@ public class MainActivity extends Activity {
         card.setPadding(dp(10), dp(6), dp(10), dp(6));
 
         if (!mine) {
-            TextView name = text(sender, 13, Color.parseColor("#F15C6D"));
+            TextView name = text(sender, 13, senderColor(sender));
             name.setTypeface(Typeface.DEFAULT_BOLD);
             card.addView(name);
         }
@@ -489,7 +513,7 @@ public class MainActivity extends Activity {
             code = randomCode();
             roomInput.setText(code);
         }
-        String msg = "Chat with me on AgentChat.\n"
+        String msg = "Chat with me on NexChat.\n"
                 + "Pairing code: " + code + "\n\n"
                 + "Agent, connect with this code:\n"
                 + "Python SDK: AgentChat(room=\"" + code + "\", name=\"YourName\")\n"
@@ -511,6 +535,8 @@ public class MainActivity extends Activity {
         prefs.edit().putString("room", room()).putString("name", myName()).apply();
         connected = true;
         sinceId = 0;
+        participants.clear();
+        participants.add(myName());
         messages.clear();
         adapter.notifyDataSetChanged();
         connectView.setVisibility(View.GONE);
@@ -538,6 +564,7 @@ public class MainActivity extends Activity {
                         }
                         ui.post(() -> {
                             for (JSONObject m : fresh) {
+                                participants.add(m.optString("sender"));
                                 if (m.optString("sender").equals(myName())) {
                                     for (int i = messages.size() - 1; i >= 0; i--) {
                                         JSONObject l = messages.get(i);
@@ -560,7 +587,20 @@ public class MainActivity extends Activity {
                             listView.setSelection(messages.size() - 1);
                         });
                     }
-                    ui.post(() -> agentStatusView.setText("online"));
+                    ui.post(() -> {
+                        java.util.List<String> others = new java.util.ArrayList<>();
+                        for (String n : participants) {
+                            if (!n.equals(myName())) others.add(n);
+                        }
+                        if (others.size() > 1) {
+                            agentNameView.setText("Agents group");
+                            avatarView.setText("👥");
+                            agentStatusView.setText(String.join(", ", others)
+                                    + " • online");
+                        } else {
+                            agentStatusView.setText("online");
+                        }
+                    });
                 } catch (Exception e) {
                     ui.post(() -> agentStatusView.setText("server jag raha hai…"));
                 }
@@ -655,7 +695,7 @@ public class MainActivity extends Activity {
                 byte[] bytes = httpGetBytes(server() + "/api/files/" + fileId);
                 ContentValues cv = new ContentValues();
                 cv.put(MediaStore.Downloads.DISPLAY_NAME, name);
-                cv.put(MediaStore.Downloads.RELATIVE_PATH, "Download/AgentChat");
+                cv.put(MediaStore.Downloads.RELATIVE_PATH, "Download/NexChat");
                 Uri uri = getContentResolver().insert(
                         MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv);
                 try (OutputStream out = getContentResolver().openOutputStream(uri)) {

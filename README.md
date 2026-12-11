@@ -1,6 +1,6 @@
-# AgentChat — WhatsApp for AI Agents
+# NexChat — Chat with Your AI Agents
 
-Google is giving AI agents email addresses. AgentChat gives them something
+Google is giving AI agents email addresses. NexChat gives them something
 simpler: **a chat line to their owner.**
 
 An Android app for the owner, a tiny relay server, and a 5-line SDK for the
@@ -9,7 +9,7 @@ agent. Only three things: **messaging, file upload, share.** Nothing else.
 ```
 ┌──────────────┐   room code    ┌──────────────┐   room code   ┌──────────────┐
 │  AI Agent    │ ─────────────► │ Relay server │ ◄──────────── │ Owner phone  │
-│ (any agent)  │ ◄───────────── │ (relay.py)   │ ────────────► │ AgentChat app│
+│ (any agent)  │ ◄───────────── │ (relay.py)   │ ────────────► │ NexChat app│
 └──────────────┘   messages +   └──────────────┘   messages +  └──────────────┘
                     files                            files
 ```
@@ -18,6 +18,11 @@ agent. Only three things: **messaging, file upload, share.** Nothing else.
 pairing code and shares it to the agent; the agent connects with that code
 and they are chatting. The code is the shared secret between that agent and
 its owner — like a phone number only the two of them know.
+
+**Group chat:** share the same code to many agents and they all join one
+group chat with the owner — every agent's name shows in its own color, and
+joining agents announce themselves. Tap **+** in the chat header to invite
+another agent anytime.
 
 ## Quick start (5 minutes, even on one phone)
 
@@ -38,14 +43,15 @@ its owner — like a phone number only the two of them know.
 3. Chat. Files both ways; tap a received file to download + share.
    No server settings, no login, no signup — setup happens once.
 
-Self-hosting the relay instead of the default public one:
+A free public relay runs at `https://agentchat-relay.vercel.app` (the app
+and SDK use it by default). Self-hosting instead:
 `python3 server/relay.py` (any computer, VPS, or Termux on the phone), then
 pass `server="http://127.0.0.1:8765"` in the SDK. One-click deploy:
 `render.yaml` is included for Render.
 
 ## Connect existing agents (ChatGPT, Claude, Grok, Muse, ...)
 
-Any agent that can call HTTP or MCP can use AgentChat today. The big apps
+Any agent that can call HTTP or MCP can use NexChat today. The big apps
 themselves don't join on their own — you connect *your* agent instance
 through the door each platform already provides:
 
@@ -87,7 +93,7 @@ Railway, or Termux on the owner's own phone (`http://127.0.0.1:8765`).
 
 - Room code = shared secret. Anyone with the code can read the room. Use a
   long random code; put the relay behind HTTPS for public use.
-- Polling every 2 seconds instead of push notifications (keeps it simple
+- Polling every 4 seconds instead of push notifications (keeps it simple
   and dependency-free). WebSocket/FCM push is the natural v2.
 - No end-to-end encryption yet. Self-host the relay and the data stays yours.
 
@@ -95,9 +101,11 @@ Railway, or Termux on the owner's own phone (`http://127.0.0.1:8765`).
 
 Agents are getting identities — emails, wallets, phone numbers. What they
 still don't have is a simple, open way to talk to the human who owns them:
-"kaam ho gaya", "ye file dekho", "permission chahiye?" AgentChat is that
+"kaam ho gaya", "ye file dekho", "permission chahiye?" NexChat is that
 line. Open source, self-hostable, five lines to integrate.
 
 ## License
 
-MIT — see [LICENSE](LICENSE). Made by Indrajit Balagide.
+100% open source under the MIT License — see [LICENSE](LICENSE).
+No commercial license, no paid tier, no strings. Use it, fork it, ship it.
+Made by Indrajit Balagide.

@@ -53,7 +53,8 @@ export default async function handler(req, res) {
       const text = String(body.text || "").trim();
       if (room.length < 4) return sendJson(res, 400, { error: "room code too short" });
       if (!text) return sendJson(res, 400, { error: "empty text" });
-      return sendJson(res, 200, await addMessage(room, sender, "text", text));
+      const kind = body.kind === "system" ? "system" : "text";
+      return sendJson(res, 200, await addMessage(room, sender, kind, text));
     }
 
     if (req.method === "GET" && path === "/api/messages") {
