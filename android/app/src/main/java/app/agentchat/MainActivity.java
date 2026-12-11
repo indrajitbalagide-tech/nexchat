@@ -133,6 +133,11 @@ public class MainActivity extends Activity {
         }
         startService(new Intent(this, PollService.class));
         checkForUpdate();
+        String openRoom = getIntent().getStringExtra("open_room");
+        if (openRoom != null && openRoom.length() >= 4) {
+            roomInput.setText(openRoom);
+            connect();
+        }
     }
 
     private int dp(int v) {
@@ -691,6 +696,16 @@ public class MainActivity extends Activity {
                 httpPostJson(server() + "/api/read", body.toString());
             } catch (Exception ignored) {}
         });
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        String openRoom = intent.getStringExtra("open_room");
+        if (openRoom != null && openRoom.length() >= 4) {
+            roomInput.setText(openRoom);
+            connect();
+        }
     }
 
     @Override

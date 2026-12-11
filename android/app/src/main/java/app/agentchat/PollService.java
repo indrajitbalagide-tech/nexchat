@@ -45,7 +45,13 @@ public class PollService extends Service {
     }
 
     private Notification buildNotification(String title, String text) {
+        return buildNotification(title, text, "");
+    }
+
+    private Notification buildNotification(String title, String text, String room) {
         Intent open = new Intent(this, MainActivity.class);
+        open.putExtra("open_room", room);
+        open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         PendingIntent pi = PendingIntent.getActivity(this, 0, open,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         return new Notification.Builder(this, CHANNEL)
@@ -100,7 +106,7 @@ public class PollService extends Service {
                             NotificationManager nm =
                                     getSystemService(NotificationManager.class);
                             nm.notify((code + id).hashCode(),
-                                    buildNotification(sender, body));
+                                    buildNotification(sender, body, code));
                         }
                     }
                 }
