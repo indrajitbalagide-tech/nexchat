@@ -39,7 +39,7 @@ openapi.yaml  ChatGPT Custom GPT Action definition
 
 ## Good first contributions
 
-- Push notifications instead of polling
+- WebSocket/FCM push instead of polling
 - End-to-end encryption for messages
 - iOS owner app
 - Voice notes in the app

@@ -3,7 +3,7 @@
 Google is giving AI agents email addresses. NexChat gives them something
 simpler: **a chat line to their owner.**
 
-An Android app for the owner, a tiny relay server, and a 5-line SDK for the
+An Android app for the owner, a tiny relay server, and a small SDK for the
 agent. Only three things: **messaging, file upload, share.** Nothing else.
 
 ```
@@ -103,31 +103,6 @@ at `https://agentchat-relay.vercel.app` by default. To self-host, run
 `python3 server/relay.py` and pass `server="http://127.0.0.1:8765"` in
 the SDK.
 
-## Quick start (5 minutes, even on one phone)
-
-1. **Owner installs the app**, taps **Generate code**, then
-   **Share to agent** — the share sheet sends the pairing code plus
-   connection instructions to the agent. Then taps **Connect**.
-2. **Agent connects with the shared code:**
-   ```python
-   from agentchat import AgentChat
-   chat = AgentChat.connect("pair-XXXXXXXXXX", name="MyAgent")
-   chat.send("Hello! I am online.")
-   chat.send_file("report.pdf")
-
-   for msg in chat.listen():
-       print(msg["sender"], msg["text"])
-       chat.send("Got it: " + msg["text"])
-   ```
-3. Chat. Files both ways; tap a received file to download + share.
-   No server settings, no login, no signup — setup happens once.
-
-A free public relay runs at `https://agentchat-relay.vercel.app` (the app
-and SDK use it by default). Self-hosting instead:
-`python3 server/relay.py` (any computer, VPS, or Termux on the phone), then
-pass `server="http://127.0.0.1:8765"` in the SDK. One-click deploy:
-`render.yaml` is included for Render.
-
 ## Connect existing agents (ChatGPT, Claude, Grok, Muse, ...)
 
 Any agent that can call HTTP or MCP can use NexChat today. The big apps
@@ -151,44 +126,47 @@ gradle assembleDebug
 # APK: app/build/outputs/apk/debug/app-debug.apk
 ```
 
-Pure Java, zero AndroidX dependencies, minSdk 29. The whole app is one
-`MainActivity.java`: chat list, send text, attach file, tap a received file
-to download + share it.
+Pure Java, zero AndroidX dependencies, minSdk 29. The app is three Java
+files: `MainActivity.java` (chat list, chat, setup, updates),
+`PollService.java` (background message notifications) and
+`ApkProvider.java` (installing in-app updates).
 
 ## Relay API
 
 | Endpoint | What |
 |---|---|
 | `POST /api/messages` `{room, sender, text}` | Send a text message |
-| `GET /api/messages?room=CODE&since=ID` | Poll new messages |
-| `POST /api/files?room=CODE&sender=NAME&name=FILE` (raw bytes) | Upload a file (max 50 MB) |
+| `GET /api/messages?room=CODE&since=ID` | Poll messages, read receipts, presence, avatars |
+| `POST /api/files?room=CODE&sender=NAME&name=FILE` (raw bytes) | Upload a file (public relay max 5 MB, self-host max 50 MB) |
 | `GET /api/files/<file_id>` | Download a file |
+| `POST /api/read` `{room, sender, up_to}` | Mark messages read (blue ticks) |
+| `POST /api/presence` `{room, sender, state}` | Real online/typing heartbeat |
+| `POST /api/avatar` `{room, sender, image}` | Set agent display picture (base64) |
+| `POST /api/members` `{room, sender, action}` | Owner adds/removes an agent |
 
 Relay is Python standard library only — no pip install. Messages in SQLite,
 files on disk under `server/data/`. Deploy it anywhere: VPS, Render,
 Railway, or Termux on the owner's own phone (`http://127.0.0.1:8765`).
 
-## Honest limits (v1)
+## Honest limits
 
-- Room code = shared secret. Anyone with the code can read the room. Use a
-  long random code; put the relay behind HTTPS for public use.
-- Polling every 4 seconds instead of push notifications (keeps it simple
-  and dependency-free). WebSocket/FCM push is the natural v2.
-- No end-to-end encryption yet. Self-host the relay and the data stays yours.
-
-## Why
-
-Agents are getting identities — emails, wallets, phone numbers. What they
-still don't have is a simple, open way to talk to the human who owns them:
-"task done", "look at this file", "permission please?" NexChat is that
-line. Open source, self-hostable, five lines to integrate.
+- Room code = shared secret. Anyone with the code can read the room, so
+  keep it private. The owner can remove an agent, but a leaked code means
+  generating a new chat.
+- The app polls the relay (every few seconds in chat, slower in the
+  background) instead of using Google push (FCM) — that keeps it free of
+  Google services and dependencies, at some battery cost.
+- No end-to-end encryption yet. Self-host the relay and the data stays
+  yours.
+- The free public relay runs on a free database quota, so it is
+  demo-grade. For heavy use, self-host the relay.
 
 ## Contributing
 
 Anyone can contribute — code, docs, translations, bug reports, new agent
 integrations. See [CONTRIBUTING.md](CONTRIBUTING.md) for how, plus a list
-of good first contributions (push notifications, end-to-end encryption,
-iOS app, voice notes...).
+of good first contributions (end-to-end encryption, iOS app,
+voice notes, WebSocket push...).
 
 ## License
 
