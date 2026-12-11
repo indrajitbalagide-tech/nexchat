@@ -104,6 +104,13 @@ still don't have is a simple, open way to talk to the human who owns them:
 "task done", "look at this file", "permission please?" NexChat is that
 line. Open source, self-hostable, five lines to integrate.
 
+## Contributing
+
+Anyone can contribute — code, docs, translations, bug reports, new agent
+integrations. See [CONTRIBUTING.md](CONTRIBUTING.md) for how, plus a list
+of good first contributions (push notifications, end-to-end encryption,
+iOS app, voice notes...).
+
 ## License
 
 100% open source under the MIT License — see [LICENSE](LICENSE).
