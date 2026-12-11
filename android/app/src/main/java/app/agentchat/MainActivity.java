@@ -98,6 +98,9 @@ public class MainActivity extends Activity {
 
     private LinearLayout connectView, chatView, homeView;
     private LinearLayout chatListBox;
+    private JSONObject replyingTo;
+    private LinearLayout replyBar;
+    private TextView replyPreview;
     private final java.util.Map<String, Long> reads = new java.util.HashMap<>();
     private final java.util.Set<String> blockedAgents = new java.util.HashSet<>();
     private final java.util.Map<String, String> presence = new java.util.HashMap<>();
@@ -431,6 +434,25 @@ public class MainActivity extends Activity {
         listView.setAdapter(adapter);
         root.addView(listView, new LinearLayout.LayoutParams(-1, 0, 1));
 
+        replyBar = new LinearLayout(this);
+        replyBar.setOrientation(LinearLayout.HORIZONTAL);
+        replyBar.setGravity(Gravity.CENTER_VERTICAL);
+        replyBar.setBackground(rounded(HEADER, 12));
+        replyBar.setPadding(dp(12), dp(8), dp(8), dp(8));
+        replyBar.setVisibility(View.GONE);
+        replyPreview = text("", 13, MUTED);
+        replyBar.addView(replyPreview, new LinearLayout.LayoutParams(0, -2, 1));
+        TextView cancelReply = text("✕", 16, MUTED);
+        cancelReply.setPadding(dp(8), dp(4), dp(8), dp(4));
+        cancelReply.setOnClickListener(v -> {
+            replyingTo = null;
+            replyBar.setVisibility(View.GONE);
+        });
+        replyBar.addView(cancelReply);
+        LinearLayout.LayoutParams replyLp = new LinearLayout.LayoutParams(-1, -2);
+        replyLp.setMargins(dp(8), dp(4), dp(8), 0);
+        root.addView(replyBar, replyLp);
+
         // input bar
         LinearLayout inputRow = new LinearLayout(this);
         inputRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -519,6 +541,32 @@ public class MainActivity extends Activity {
             name.setTypeface(Typeface.DEFAULT_BOLD);
             card.addView(name);
         }
+        if (!m.optString("reply_text").isEmpty()) {
+            LinearLayout quote = new LinearLayout(this);
+            quote.setOrientation(LinearLayout.VERTICAL);
+            quote.setBackground(rounded(Color.parseColor("#111B21"), 8));
+            quote.setPadding(dp(8), dp(5), dp(8), dp(5));
+            TextView qName = text(m.optString("reply_sender"), 12,
+                    senderColor(m.optString("reply_sender")));
+            qName.setTypeface(Typeface.DEFAULT_BOLD);
+            quote.addView(qName);
+            TextView qText = text(m.optString("reply_text"), 13, MUTED);
+            qText.setMaxLines(2);
+            qText.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            quote.addView(qText);
+            LinearLayout.LayoutParams qLp = new LinearLayout.LayoutParams(-1, -2);
+            qLp.bottomMargin = dp(4);
+            card.addView(quote, qLp);
+        }
+        card.setOnLongClickListener(v -> {
+            replyingTo = m;
+            replyPreview.setText("Reply to " + sender + ": "
+                    + ("file".equals(m.optString("kind"))
+                            ? m.optString("file_name") : m.optString("text")));
+            replyBar.setVisibility(View.VISIBLE);
+            msgInput.requestFocus();
+            return true;
+        });
 
         if (isFile) {
             LinearLayout fileRow = new LinearLayout(this);
@@ -531,7 +579,7 @@ public class MainActivity extends Activity {
             fileCol.setOrientation(LinearLayout.VERTICAL);
             fileCol.setPadding(dp(10), 0, 0, 0);
             fileCol.addView(text(m.optString("file_name"), 15, TEXT));
-            fileCol.addView(text("Tap = download + share", 12, MUTED));
+            fileCol.addView(text("Tap to open", 12, MUTED));
             fileRow.addView(fileCol);
             card.addView(fileRow);
             card.setOnClickListener(v -> downloadAndShare(m));
@@ -1195,6 +1243,9 @@ public class MainActivity extends Activity {
         String text = msgInput.getText().toString().trim();
         if (text.isEmpty()) return;
         msgInput.setText("");
+        JSONObject replySnapshot = replyingTo;
+        replyingTo = null;
+        if (replyBar != null) replyBar.setVisibility(View.GONE);
         try {
             JSONObject local = new JSONObject()
                     .put("id", -System.currentTimeMillis())
@@ -1209,6 +1260,13 @@ public class MainActivity extends Activity {
             try {
                 JSONObject body = new JSONObject()
                         .put("room", room()).put("sender", myName()).put("text", text);
+                if (replySnapshot != null) {
+                    body.put("reply_to", replySnapshot.optLong("id"));
+                    body.put("reply_sender", replySnapshot.optString("sender"));
+                    body.put("reply_text", "file".equals(replySnapshot.optString("kind"))
+                            ? replySnapshot.optString("file_name")
+                            : replySnapshot.optString("text"));
+                }
                 httpPostJson(server() + "/api/messages", body.toString());
             } catch (Exception e) {
                 ui.post(() -> toast("Send fail: " + e.getMessage()));

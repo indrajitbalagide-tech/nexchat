@@ -25,7 +25,7 @@ async function isBlocked(room, sender) {
   return v === "1";
 }
 
-async function addMessage(room, sender, kind, text, fileName = "", fileId = "") {
+async function addMessage(room, sender, kind, text, fileName = "", fileId = "", replyTo = 0, replyText = "", replySender = "") {
   const id = await redis(["INCR", `counter:${room}`]);
   const msg = { id, sender, kind, text, file_name: fileName,
                 file_id: fileId, ts: Date.now() / 1000 };
@@ -62,7 +62,9 @@ export default async function handler(req, res) {
         return sendJson(res, 403, { error: "removed by owner" });
       }
       const kind = body.kind === "system" ? "system" : "text";
-      return sendJson(res, 200, await addMessage(room, sender, kind, text));
+      return sendJson(res, 200, await addMessage(room, sender, kind, text, "", "",
+        Number(body.reply_to || 0), String(body.reply_text || "").slice(0, 200),
+        String(body.reply_sender || "").slice(0, 64)));
     }
 
     if (req.method === "GET" && path === "/api/messages") {
