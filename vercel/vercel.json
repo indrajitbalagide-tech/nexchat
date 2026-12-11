@@ -1,1 +1,1 @@
-{"rewrites":[{"destination":"/api/relay","source":"/api/messages"},{"destination":"/api/relay","source":"/api/files"},{"destination":"/api/relay","source":"/api/files/:id"},{"destination":"/api/relay","source":"/"}]}
+{"rewrites": [{"destination": "/api/relay", "source": "/api/messages"}, {"source": "/api/read", "destination": "/api/relay"}, {"destination": "/api/relay", "source": "/api/files"}, {"destination": "/api/relay", "source": "/api/files/:id"}, {"destination": "/api/relay", "source": "/"}]}

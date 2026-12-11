@@ -94,6 +94,15 @@ class AgentChat:
         with urllib.request.urlopen(req, timeout=120) as r:
             return json.loads(r.read())
 
+    def mark_read(self, up_to=None):
+        """Tell the owner their messages were read (blue ticks)."""
+        try:
+            self._post_json("/api/read", {
+                "room": self.room, "sender": self.name,
+                "up_to": up_to if up_to is not None else self._since})
+        except Exception:
+            pass
+
     def poll(self):
         """Return new messages from others since the last poll."""
         q = urllib.parse.urlencode({"room": self.room, "since": self._since})

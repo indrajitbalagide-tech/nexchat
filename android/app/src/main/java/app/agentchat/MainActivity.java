@@ -1,6 +1,8 @@
 package app.agentchat;
 
+import android.Manifest;
 import android.app.Activity;
+import android.content.pm.PackageManager;
 import android.content.ContentValues;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -59,7 +61,7 @@ import java.util.concurrent.Executors;
 public class MainActivity extends Activity {
 
     private static final int PICK_FILE = 42;
-    private static final String DEFAULT_SERVER = "https://agentchat-relay.vercel.app";
+    static final String DEFAULT_SERVER = "https://agentchat-relay.vercel.app";
 
     // WhatsApp-style dark palette (own implementation)
     private static final int BG = Color.parseColor("#0B141A");
@@ -78,7 +80,9 @@ public class MainActivity extends Activity {
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final List<JSONObject> messages = new ArrayList<>();
 
-    private LinearLayout connectView, chatView;
+    private LinearLayout connectView, chatView, homeView;
+    private LinearLayout chatListBox;
+    private final java.util.Map<String, Long> reads = new java.util.HashMap<>();
     private EditText roomInput, nameInput, msgInput;
     private TextView agentNameView, agentStatusView, avatarView, sendBtn;
     private ListView listView;
@@ -99,7 +103,17 @@ public class MainActivity extends Activity {
         setContentView(buildUi());
         roomInput.setText(prefs.getString("room", ""));
         nameInput.setText(prefs.getString("name", "Owner"));
-        if (!roomInput.getText().toString().trim().isEmpty()) connect();
+        migrateChats();
+        refreshChatList("");
+        if (loadChats().length() == 0) {
+            homeView.setVisibility(View.GONE);
+            connectView.setVisibility(View.VISIBLE);
+        }
+        if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 7);
+        }
+        startService(new Intent(this, PollService.class));
     }
 
     private int dp(int v) {
@@ -173,7 +187,10 @@ public class MainActivity extends Activity {
         root.setBackgroundColor(BG);
         connectView = buildConnectView();
         chatView = buildChatView();
+        homeView = buildHomeView();
         chatView.setVisibility(View.GONE);
+        connectView.setVisibility(View.GONE);
+        root.addView(homeView);
         root.addView(connectView);
         root.addView(chatView);
         return root;
@@ -307,8 +324,10 @@ public class MainActivity extends Activity {
         back.setPadding(dp(4), 0, dp(6), 0);
         back.setOnClickListener(v -> {
             connected = false;
+            PollService.openRoom = "";
             chatView.setVisibility(View.GONE);
-            connectView.setVisibility(View.VISIBLE);
+            refreshChatList("");
+            homeView.setVisibility(View.VISIBLE);
         });
         header.addView(back);
 
@@ -475,13 +494,170 @@ public class MainActivity extends Activity {
         String time = new SimpleDateFormat("h:mm a", Locale.US)
                 .format(new Date((long) (m.optDouble("ts") * 1000)));
         boolean pending = m.optBoolean("pending");
-        TextView meta = text(mine ? time + (pending ? "  🕐" : "  ✓✓") : time,
-                11, mine && !pending ? TICK : MUTED);
+        boolean read = false;
+        if (mine && !pending) {
+            for (java.util.Map.Entry<String, Long> e : reads.entrySet()) {
+                if (!e.getKey().equals(myName()) && e.getValue() >= m.optLong("id")) {
+                    read = true;
+                }
+            }
+        }
+        String ticks = pending ? "  🕐" : "  ✓✓";
+        TextView meta = text(mine ? time + ticks : time,
+                11, read ? TICK : MUTED);
         meta.setGravity(Gravity.END);
         card.addView(meta);
 
         row.addView(card);
         return row;
+    }
+
+    // ---------- home (chat list) ----------
+
+    private JSONArray loadChats() {
+        try {
+            return new JSONArray(prefs.getString("chats", "[]"));
+        } catch (Exception e) {
+            return new JSONArray();
+        }
+    }
+
+    private void migrateChats() {
+        if (loadChats().length() == 0) {
+            String old = prefs.getString("room", "");
+            if (old.length() >= 4) saveChat(old);
+        }
+    }
+
+    private void saveChat(String code) {
+        JSONArray chats = loadChats();
+        for (int i = 0; i < chats.length(); i++) {
+            if (code.equals(chats.optJSONObject(i).optString("code"))) return;
+        }
+        try {
+            chats.put(new JSONObject().put("code", code));
+            prefs.edit().putString("chats", chats.toString()).apply();
+        } catch (Exception ignored) {}
+    }
+
+    private LinearLayout buildHomeView() {
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(BG);
+
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.setPadding(dp(16), dp(14), dp(16), dp(6));
+        TextView title = text("NexChat", 24, GREEN);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        header.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
+        root.addView(header);
+
+        EditText search = new EditText(this);
+        search.setHint("Search chats");
+        search.setHintTextColor(MUTED);
+        search.setTextColor(TEXT);
+        search.setSingleLine(true);
+        search.setBackground(rounded(HEADER, 24));
+        search.setPadding(dp(16), dp(10), dp(16), dp(10));
+        LinearLayout.LayoutParams searchLp = new LinearLayout.LayoutParams(-1, -2);
+        searchLp.setMargins(dp(12), dp(6), dp(12), dp(10));
+        search.setLayoutParams(searchLp);
+        search.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
+            @Override public void onTextChanged(CharSequence s, int a, int b, int c) {
+                refreshChatList(s.toString().trim().toLowerCase());
+            }
+            @Override public void afterTextChanged(Editable s) {}
+        });
+        root.addView(search);
+
+        android.widget.ScrollView scroll = new android.widget.ScrollView(this);
+        chatListBox = new LinearLayout(this);
+        chatListBox.setOrientation(LinearLayout.VERTICAL);
+        scroll.addView(chatListBox);
+        root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+
+        TextView fab = text("💬", 24, Color.WHITE);
+        fab.setGravity(Gravity.CENTER);
+        GradientDrawable fabBg = gradient(Color.parseColor("#25D366"),
+                Color.parseColor("#00A884"), 28);
+        fab.setBackground(fabBg);
+        fab.setElevation(dp(6));
+        LinearLayout.LayoutParams fabLp = new LinearLayout.LayoutParams(dp(56), dp(56));
+        fabLp.gravity = Gravity.END;
+        fabLp.setMargins(0, dp(8), dp(16), dp(16));
+        fab.setOnClickListener(v -> {
+            roomInput.setText("");
+            homeView.setVisibility(View.GONE);
+            connectView.setVisibility(View.VISIBLE);
+        });
+        root.addView(fab, fabLp);
+        return root;
+    }
+
+    private void refreshChatList(String filter) {
+        if (chatListBox == null) return;
+        chatListBox.removeAllViews();
+        JSONArray chats = loadChats();
+        if (chats.length() == 0) {
+            TextView empty = text("No chats yet.\nTap the green button, generate a code,\nshare it to your agent.",
+                    15, MUTED);
+            empty.setGravity(Gravity.CENTER);
+            empty.setPadding(dp(24), dp(48), dp(24), 0);
+            chatListBox.addView(empty);
+            return;
+        }
+        for (int i = 0; i < chats.length(); i++) {
+            String code = chats.optJSONObject(i).optString("code");
+            if (!filter.isEmpty() && !code.toLowerCase().contains(filter)) continue;
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(dp(14), dp(10), dp(14), dp(10));
+            TextView av = text("🤖", 20, Color.WHITE);
+            av.setGravity(Gravity.CENTER);
+            av.setBackground(gradient(Color.parseColor("#00A884"),
+                    Color.parseColor("#128C7E"), 26));
+            row.addView(av, new LinearLayout.LayoutParams(dp(52), dp(52)));
+            LinearLayout col = new LinearLayout(this);
+            col.setOrientation(LinearLayout.VERTICAL);
+            col.setPadding(dp(12), 0, 0, 0);
+            TextView name = text("Agent chat", 17, TEXT);
+            name.setTypeface(Typeface.DEFAULT_BOLD);
+            col.addView(name);
+            col.addView(text(code, 13, MUTED));
+            row.addView(col, new LinearLayout.LayoutParams(0, -2, 1));
+            row.setOnClickListener(v -> {
+                roomInput.setText(code);
+                connect();
+            });
+            chatListBox.addView(row);
+        }
+    }
+
+    private void markRead() {
+        long upTo = sinceId;
+        io.execute(() -> {
+            try {
+                JSONObject body = new JSONObject()
+                        .put("room", room()).put("sender", myName()).put("up_to", upTo);
+                httpPostJson(server() + "/api/read", body.toString());
+            } catch (Exception ignored) {}
+        });
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        PollService.appForeground = true;
+    }
+
+    @Override
+    protected void onPause() {
+        PollService.appForeground = false;
+        super.onPause();
     }
 
     // ---------- logic ----------
@@ -533,6 +709,8 @@ public class MainActivity extends Activity {
             return;
         }
         prefs.edit().putString("room", room()).putString("name", myName()).apply();
+        saveChat(room());
+        PollService.openRoom = room();
         connected = true;
         sinceId = 0;
         participants.clear();
@@ -540,6 +718,7 @@ public class MainActivity extends Activity {
         messages.clear();
         adapter.notifyDataSetChanged();
         connectView.setVisibility(View.GONE);
+        homeView.setVisibility(View.GONE);
         chatView.setVisibility(View.VISIBLE);
         agentStatusView.setText("connecting…");
         startPolling();
@@ -554,6 +733,14 @@ public class MainActivity extends Activity {
                     String url = server() + "/api/messages?room="
                             + URLEncoder.encode(room(), "UTF-8") + "&since=" + sinceId;
                     JSONObject res = new JSONObject(httpGet(url));
+                    JSONObject readsObj = res.optJSONObject("reads");
+                    if (readsObj != null) {
+                        java.util.Iterator<String> keys = readsObj.keys();
+                        while (keys.hasNext()) {
+                            String k = keys.next();
+                            reads.put(k, readsObj.optLong(k));
+                        }
+                    }
                     JSONArray arr = res.optJSONArray("messages");
                     if (arr != null && arr.length() > 0) {
                         List<JSONObject> fresh = new ArrayList<>();
@@ -585,6 +772,7 @@ public class MainActivity extends Activity {
                             }
                             adapter.notifyDataSetChanged();
                             listView.setSelection(messages.size() - 1);
+                            markRead();
                         });
                     }
                     ui.post(() -> {

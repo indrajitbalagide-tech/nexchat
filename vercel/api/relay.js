@@ -63,7 +63,22 @@ export default async function handler(req, res) {
       if (room.length < 4) return sendJson(res, 400, { error: "room code too short" });
       const rows = await redis(["ZRANGEBYSCORE", `msgs:${room}`,
                                 `(${since}`, "+inf", "LIMIT", "0", "200"]);
-      return sendJson(res, 200, { messages: rows.map((r) => JSON.parse(r)) });
+      const reads = await redis(["HGETALL", `reads:${room}`]) || [];
+      const readMap = {};
+      for (let i = 0; i + 1 < reads.length; i += 2) readMap[reads[i]] = Number(reads[i + 1]);
+      return sendJson(res, 200, { messages: rows.map((r) => JSON.parse(r)), reads: readMap });
+    }
+
+    if (req.method === "POST" && path === "/api/read") {
+      const chunks = [];
+      for await (const chunk of req) chunks.push(chunk);
+      const body = JSON.parse(Buffer.concat(chunks).toString() || "{}");
+      const room = String(body.room || "").trim();
+      const sender = String(body.sender || "").trim();
+      const upTo = Number(body.up_to || 0);
+      if (room.length < 4 || !sender) return sendJson(res, 400, { error: "room and sender required" });
+      await redis(["HSET", `reads:${room}`, sender, String(upTo)]);
+      return sendJson(res, 200, { ok: true });
     }
 
     if (req.method === "POST" && path === "/api/files") {

@@ -10,8 +10,8 @@ android {
         applicationId "app.agentchat"
         minSdk 29
         targetSdk 34
-        versionCode 9
-        versionName "2.1"
+        versionCode 10
+        versionName "3.0"
     }
 
     buildTypes {

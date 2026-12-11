@@ -1,0 +1,136 @@
+package app.agentchat;
+
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.app.Service;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.os.IBinder;
+import android.util.Log;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
+
+/**
+ * Background poller: checks saved chats and posts a phone notification
+ * when an agent sends a message while the app is not in front.
+ */
+public class PollService extends Service {
+
+    static final String CHANNEL = "nexchat_messages";
+    static volatile boolean appForeground = false;
+    static volatile String openRoom = "";
+
+    private volatile boolean running = true;
+    private Thread thread;
+
+    @Override
+    public void onCreate() {
+        super.onCreate();
+        NotificationManager nm = getSystemService(NotificationManager.class);
+        nm.createNotificationChannel(new NotificationChannel(
+                CHANNEL, "Messages", NotificationManager.IMPORTANCE_HIGH));
+        startForeground(1, buildNotification("NexChat", "Connected to your agents"));
+        thread = new Thread(this::loop);
+        thread.start();
+    }
+
+    private Notification buildNotification(String title, String text) {
+        Intent open = new Intent(this, MainActivity.class);
+        PendingIntent pi = PendingIntent.getActivity(this, 0, open,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        return new Notification.Builder(this, CHANNEL)
+                .setSmallIcon(android.R.drawable.sym_action_chat)
+                .setContentTitle(title)
+                .setContentText(text)
+                .setContentIntent(pi)
+                .setAutoCancel(true)
+                .build();
+    }
+
+    private void loop() {
+        SharedPreferences prefs = getSharedPreferences("agentchat", MODE_PRIVATE);
+        while (running) {
+            try {
+                String myName = prefs.getString("name", "Owner");
+                JSONArray chats = new JSONArray(prefs.getString("chats", "[]"));
+                for (int i = 0; i < chats.length(); i++) {
+                    JSONObject chat = chats.getJSONObject(i);
+                    String code = chat.optString("code");
+                    long since = prefs.getLong("seen_" + code, 0);
+                    String url = MainActivity.DEFAULT_SERVER + "/api/messages?room="
+                            + URLEncoder.encode(code, "UTF-8") + "&since=" + since;
+                    JSONObject res = new JSONObject(httpGet(url));
+                    JSONArray arr = res.optJSONArray("messages");
+                    if (arr == null) continue;
+                    for (int j = 0; j < arr.length(); j++) {
+                        JSONObject m = arr.getJSONObject(j);
+                        long id = m.optLong("id");
+                        if (id > since) {
+                            prefs.edit().putLong("seen_" + code, id).apply();
+                            since = id;
+                        }
+                        String sender = m.optString("sender");
+                        if (!sender.equals(myName)
+                                && !"system".equals(m.optString("kind"))
+                                && !(appForeground && code.equals(openRoom))) {
+                            String body = "file".equals(m.optString("kind"))
+                                    ? "📎 " + m.optString("file_name")
+                                    : m.optString("text");
+                            NotificationManager nm =
+                                    getSystemService(NotificationManager.class);
+                            nm.notify((code + id).hashCode(),
+                                    buildNotification(sender, body));
+                        }
+                    }
+                }
+            } catch (Exception e) {
+                Log.d("NexChat", "poll: " + e.getMessage());
+            }
+            try {
+                Thread.sleep(15000);
+            } catch (InterruptedException ignored) {
+            }
+        }
+    }
+
+    private String httpGet(String url) throws Exception {
+        HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+        c.setConnectTimeout(10000);
+        c.setReadTimeout(20000);
+        try (InputStream in = c.getInputStream()) {
+            ByteArrayOutputStream bos = new ByteArrayOutputStream();
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = in.read(buf)) > 0) bos.write(buf, 0, n);
+            return bos.toString(StandardCharsets.UTF_8.name());
+        } finally {
+            c.disconnect();
+        }
+    }
+
+    @Override
+    public int onStartCommand(Intent intent, int flags, int startId) {
+        return START_STICKY;
+    }
+
+    @Override
+    public void onDestroy() {
+        running = false;
+        super.onDestroy();
+    }
+
+    @Override
+    public IBinder onBind(Intent intent) {
+        return null;
+    }
+}
