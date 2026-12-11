@@ -896,6 +896,7 @@ public class MainActivity extends Activity {
                             blockedAgents.add(blockedArr.optString(i));
                         }
                     }
+                    ui.post(() -> adapter.notifyDataSetChanged());
                     JSONArray arr = res.optJSONArray("messages");
                     if (arr != null && arr.length() > 0) {
                         List<JSONObject> fresh = new ArrayList<>();
