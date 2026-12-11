@@ -634,11 +634,23 @@ public class MainActivity extends Activity {
             LinearLayout col = new LinearLayout(this);
             col.setOrientation(LinearLayout.VERTICAL);
             col.setPadding(dp(12), 0, 0, 0);
-            TextView name = text("Agent chat", 17, TEXT);
+            String lastSender = prefs.getString("lastsender_" + code, "");
+            TextView name = text(lastSender.isEmpty() || lastSender.equals(myName())
+                    ? "Agent chat" : lastSender, 17, TEXT);
             name.setTypeface(Typeface.DEFAULT_BOLD);
             col.addView(name);
-            col.addView(text(code, 13, MUTED));
+            String last = prefs.getString("last_" + code, code);
+            TextView preview = text(last, 13, MUTED);
+            preview.setSingleLine(true);
+            preview.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            col.addView(preview);
             row.addView(col, new LinearLayout.LayoutParams(0, -2, 1));
+            long lastTs = prefs.getLong("lastts_" + code, 0);
+            if (lastTs > 0) {
+                row.addView(text(new java.text.SimpleDateFormat("HH:mm",
+                        java.util.Locale.getDefault())
+                        .format(new java.util.Date(lastTs * 1000)), 12, MUTED));
+            }
             row.setOnClickListener(v -> {
                 roomInput.setText(code);
                 connect();
@@ -916,6 +928,19 @@ public class MainActivity extends Activity {
                             adapter.notifyDataSetChanged();
                             listView.setSelection(messages.size() - 1);
                             markRead();
+                            if (!messages.isEmpty()) {
+                                JSONObject lastM = messages.get(messages.size() - 1);
+                                prefs.edit()
+                                        .putString("last_" + room(),
+                                                "file".equals(lastM.optString("kind"))
+                                                        ? "📎 " + lastM.optString("file_name")
+                                                        : lastM.optString("text"))
+                                        .putString("lastsender_" + room(),
+                                                lastM.optString("sender"))
+                                        .putLong("lastts_" + room(),
+                                                (long) lastM.optDouble("ts"))
+                                        .apply();
+                            }
                         });
                     }
                     ui.post(() -> {

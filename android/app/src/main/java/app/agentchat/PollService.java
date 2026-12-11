@@ -80,6 +80,14 @@ public class PollService extends Service {
                             since = id;
                         }
                         String sender = m.optString("sender");
+                        prefs.edit()
+                                .putString("last_" + code,
+                                        "file".equals(m.optString("kind"))
+                                                ? "📎 " + m.optString("file_name")
+                                                : m.optString("text"))
+                                .putString("lastsender_" + code, sender)
+                                .putLong("lastts_" + code, (long) m.optDouble("ts"))
+                                .apply();
                         if (!sender.equals(myName)
                                 && !"system".equals(m.optString("kind"))
                                 && !(appForeground && code.equals(openRoom))) {
